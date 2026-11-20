@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>Attendance Calendar</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-1') }}">
 <style>
 .container{width:90%;max-width:1000px;margin:40px auto}
 .card{background:rgba(255,255,255,.04);padding:20px;border-radius:12px}
@@ -14,7 +14,7 @@ th,td{padding:10px;border-bottom:1px solid rgba(255,255,255,.06)}
 .absent{color:#ef4444}
 </style>
 </head>
-<body>
+<body class="app-page">
 <nav>
 <div class="logo">🤖 AI Attendance</div>
 <ul>

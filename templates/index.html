@@ -7,22 +7,21 @@
 
 <title>AI Attendance System</title>
 
-<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-1') }}">
 
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
 </head>
 
-<body>
+<body class="home-page">
 
 <div class="background"></div>
 
 <nav>
 
     <div class="logo">
-
-        🤖 AI Attendance
-
+        <span class="logo-mark" aria-hidden="true">✓</span>
+        <span>AI Attendance</span>
     </div>
 
     <ul>
@@ -40,6 +39,8 @@
 <section class="hero">
 
     <div class="left">
+
+        <p class="hero-eyebrow">Intelligent attendance, made simple</p>
 
         <h1>
 
@@ -59,7 +60,7 @@
                 Admin Login
             </a>
 
-            <a href="{{ url_for('teacher_login') }}" class="btn" style="background:#a5f3fc;">
+            <a href="{{ url_for('teacher_login') }}" class="btn btn-secondary">
                 Teacher Login
             </a>
 
@@ -73,13 +74,10 @@
 
             <h2>System Status</h2>
 
-            <p>🟢 Camera Ready</p>
-
-            <p>🟢 Microphone Ready</p>
-
-            <p>🟢 Database Connected</p>
-
-            <p>🟢 AI Engine Ready</p>
+            <p class="status-row"><span class="status-indicator" aria-hidden="true"></span><span>Camera</span><strong>Ready</strong></p>
+            <p class="status-row"><span class="status-indicator" aria-hidden="true"></span><span>Microphone</span><strong>Ready</strong></p>
+            <p class="status-row"><span class="status-indicator" aria-hidden="true"></span><span>Database</span><strong>Connected</strong></p>
+            <p class="status-row"><span class="status-indicator" aria-hidden="true"></span><span>AI engine</span><strong>Ready</strong></p>
 
         </div>
 

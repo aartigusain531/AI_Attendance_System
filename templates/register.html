@@ -8,7 +8,7 @@
 
 <title>{{ "Edit Student" if editing|default(false) else "Register Student" }}</title>
 
-<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-1') }}">
 <script src="{{ url_for('static', filename='js/media-permissions.js') }}"></script>
 
 <style>
@@ -96,7 +96,7 @@ canvas{
 
 </head>
 
-<body>
+<body class="app-page">
 
 <nav>
 
@@ -226,9 +226,11 @@ Enable Camera & Microphone
 
 <button id="recordVoiceButton" type="button" onclick="recordVoice()">
 
-🎤 Record Voice
+🎤 Record Voice (15 seconds)
 
 </button>
+
+<p>Speak clearly throughout the full 15-second recording.</p>
 
 <div class="status" id="status">
 
@@ -450,7 +452,7 @@ async function recordVoice() {
     if (recordingInProgress) {
         return;
     }
-    // Record 3 short samples while keeping the registration request bounded.
+    const sampleDurationMs = 15000;
     recordingInProgress = true;
     recordVoiceButton.disabled = true;
     try {
@@ -466,43 +468,39 @@ async function recordVoice() {
             }
         });
 
-        for (let i = 0; i < 3; i++) {
-            status.innerText = `🎤 Recording sample ${i + 1} of 3...`;
-            const recorder = mimeType ? new MediaRecorder(activeAudioStream, { mimeType }) : new MediaRecorder(activeAudioStream);
-            const chunks = [];
+        status.innerText = "🎤 Recording your voice for 15 seconds. Please speak clearly...";
+        const recorder = mimeType ? new MediaRecorder(activeAudioStream, { mimeType }) : new MediaRecorder(activeAudioStream);
+        const chunks = [];
 
-            await new Promise((resolve, reject) => {
-                recorder.ondataavailable = (e) => chunks.push(e.data);
-                recorder.onstop = () => {
-                    resolve();
-                };
-                recorder.onerror = (e) => reject(e);
-                recorder.start();
-                setTimeout(() => {
-                    recorder.stop();
-                }, 3000);
-            });
+        await new Promise((resolve, reject) => {
+            recorder.ondataavailable = (e) => chunks.push(e.data);
+            recorder.onstop = () => {
+                resolve();
+            };
+            recorder.onerror = (e) => reject(e);
+            recorder.start();
+            setTimeout(() => {
+                recorder.stop();
+            }, sampleDurationMs);
+        });
 
-            const blob = new Blob(chunks, { type: mimeType });
-            const url = URL.createObjectURL(blob);
-            audioPlayer.src = url;
-            audioPlayer.style.display = "block";
+        const blob = new Blob(chunks, { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        audioPlayer.src = url;
+        audioPlayer.style.display = "block";
 
-            const dataUrl = await new Promise((resolve) => {
-                const r = new FileReader();
-                r.onloadend = () => resolve(r.result);
-                r.readAsDataURL(blob);
-            });
+        const dataUrl = await new Promise((resolve) => {
+            const r = new FileReader();
+            r.onloadend = () => resolve(r.result);
+            r.readAsDataURL(blob);
+        });
 
-            samples.push(dataUrl);
-            // small delay between samples
-            await new Promise((r) => setTimeout(r, 500));
-        }
+        samples.push(dataUrl);
 
-        // Store all samples together; the backend saves each one separately.
+        // The backend accepts one or more voice recordings for a student.
         document.getElementById("voice").value = "";
         document.getElementById("voices").value = JSON.stringify(samples);
-        status.innerText = "✅ 3 Voice Samples Recorded";
+        status.innerText = "✅ 15-second voice recording saved.";
     } catch (err) {
         const message = getMicErrorMessage(err);
         status.innerText = `⚠️ ${message}`;

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Auto Attendance</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-1') }}">
     <script src="{{ url_for('static', filename='js/media-permissions.js') }}"></script>
     <style>
         body {
@@ -124,7 +124,7 @@
         }
     </style>
 </head>
-<body>
+<body class="app-page">
     {% if session.get('teacher_logged_in') %}
     <nav>
         <div class="logo">🤖 AI Attendance</div>
@@ -253,7 +253,7 @@
             <video id="video" autoplay playsinline muted></video>
             <div class="status" id="status">Requesting camera and microphone access...</div>
             <button id="enableDevicesButton" type="button" onclick="enableDevices()">Enable Camera & Microphone</button>
-            <button id="retryButton" type="button" onclick="enableDevices()" style="display:none;">Try Again</button>
+            <button id="retryButton" type="button" onclick="retryRecognition()" style="display:none;">Try Again</button>
             <button id="useVoiceButton" type="button" style="display:none;margin-left:10px;" onclick="useVoiceOnly()">Use Voice Only</button>
             <button id="backButton" type="button" style="display:none;margin-left:10px;" onclick="resetToCamera()">Back</button>
             <button id="overrideButton" type="button" style="display:none;margin-left:10px;background:#ffb86b;color:black;" onclick="markPresentAnyway()">Mark Present Anyway</button>
@@ -309,6 +309,14 @@
                 statusEl.textContent = `⚠️ ${AttendanceMedia.describe(error, "Camera and microphone")}`;
                 retryButton.style.display = "inline-block";
                 console.error("Device permission request failed:", error);
+            }
+        }
+
+        function retryRecognition() {
+            if (video.srcObject) {
+                startRecognition();
+            } else {
+                enableDevices();
             }
         }
 
@@ -455,6 +463,10 @@
                     statusEl.textContent = `✅ Recognized ${data.student.name}. Recording voice for attendance...`;
                     // keep camera running so preview remains visible
                     await recordVoiceAndSubmit();
+                } else if (data.ambiguous) {
+                    clearInterval(recognitionInterval);
+                    statusEl.textContent = data.message;
+                    retryButton.style.display = "inline-block";
                 } else {
                     statusEl.textContent = "🔎 Face not recognized. Trying voice fallback...";
                     clearInterval(recognitionInterval);
@@ -600,7 +612,7 @@
 
                 if (result.recognized) {
                     const pct = result.score? (Number(result.score)*100).toFixed(1) + '%':'?';
-                    statusEl.textContent = `✅ Voice matched ${result.student.name}. Confidence: ${pct}. ${result.message || "Attendance recorded."}`;
+                    statusEl.textContent = `✅ Voice matched ${result.student.name}. Similarity: ${pct}. ${result.message || "Attendance recorded."}`;
                 } else {
                     statusEl.textContent = `⚠️ ${result.message || "Voice not recognized."}`;
                     retryButton.style.display = "inline-block";
@@ -609,7 +621,7 @@
                         const bm = await fetch('/api/voice_best_match', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({voice: voiceData})});
                         const jb = await bm.json();
                         if (jb.matched && jb.student){
-                            statusEl.textContent += ` Closest: ${jb.student.name} (${jb.student.roll_number}) — ${(Number(jb.score)*100).toFixed(1)}%`;
+                            statusEl.textContent += ` Closest: ${jb.student.name} (${jb.student.roll_number}) — ${(Number(jb.score)*100).toFixed(1)}% similarity`;
                             overrideButton.style.display = 'inline-block';
                             overrideButton.dataset.roll = jb.student.roll_number;
                         }

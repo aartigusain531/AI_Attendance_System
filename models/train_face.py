@@ -7,8 +7,8 @@ import face_recognition
 # Folder Paths
 # ==========================
 
-DATASET_PATH = "dataset/faces"
-OUTPUT_FILE = "models/face_encodings.pkl"
+DATASET_PATH = "../dataset/faces"
+OUTPUT_FILE = "../models/face_encodings.pkl"
 
 known_face_encodings = []
 known_face_names = []

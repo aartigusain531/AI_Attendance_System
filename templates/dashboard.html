@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <html>
 <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-1') }}">
 
     <style>
 
@@ -67,7 +69,7 @@
 
 </head>
 
-<body>
+<body class="app-page dashboard-page">
 
 <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:20px;">
     <div style="display:flex;align-items:center;gap:12px;">
@@ -92,7 +94,7 @@
 {% endfor %}
 {% endwith %}
 
-<div style="display:flex;gap:12px;flex-wrap:wrap;margin:18px 0;padding:18px;background:#0b1220;border-radius:10px;">
+<div class="dashboard-cta" style="display:flex;gap:12px;flex-wrap:wrap;margin:18px 0;padding:18px;background:#0b1220;border-radius:10px;">
     <div style="flex:1;min-width:220px;">
         <strong style="color:#22d3ee;">Ready to take attendance?</strong>
         {% if session.get('teacher_logged_in') %}
@@ -110,7 +112,7 @@
 
 <h3>Total Students : {{ total_students }}</h3>
 
-<div style="margin:18px 0;padding:12px;background:#0b1220;border-radius:10px;display:flex;gap:20px;align-items:center;">
+<div class="dashboard-summary" style="margin:18px 0;padding:12px;background:#0b1220;border-radius:10px;display:flex;gap:20px;align-items:center;">
     <div>
         <strong style="color:#22d3ee">Today's Attendance</strong>
         <div id="todayCounts" style="color:#cbd5e1;margin-top:6px">Loading...</div>

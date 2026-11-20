@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ login_role }} Login | AI Attendance</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-1') }}">
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); min-height: 100vh; display: flex; justify-content: center; align-items: center; font-family: Arial, sans-serif; }
@@ -26,7 +27,7 @@
         .help-text a { color: #67e8f9; }
     </style>
 </head>
-<body>
+<body class="app-page auth-page">
     <div class="login-container">
         <div class="login-header">
             <h1>🤖 AI Attendance</h1>

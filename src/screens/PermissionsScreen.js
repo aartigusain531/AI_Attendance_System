@@ -1,7 +1,9 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, Button, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Camera, CameraType } from 'expo-camera';
 import { useIsFocused } from '@react-navigation/native';
+import AppButton from '../components/AppButton';
+import { colors } from '../theme';
 
 export default function PermissionsScreen() {
   const [hasCameraPermission, setHasCameraPermission] = useState(false);
@@ -56,33 +58,81 @@ export default function PermissionsScreen() {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Camera and Microphone</Text>
-      <Text style={styles.subtitle}>Request device access and preview the camera.</Text>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.eyebrow}>ATTENDANCE SETUP</Text>
+        <Text style={styles.title}>Camera & microphone</Text>
+        <Text style={styles.subtitle}>
+          Confirm device access and preview your camera before continuing.
+        </Text>
 
-      <View style={styles.statusBox}>
-        <Text style={styles.statusText}>Camera permission: {hasCameraPermission ? 'Granted' : 'Denied'}</Text>
-        <Text style={styles.statusText}>Microphone permission: {hasMicrophonePermission ? 'Granted' : 'Denied'}</Text>
-        <Text style={styles.statusText}>Available camera types: {cameraTypes.join(', ') || 'Unknown'}</Text>
-      </View>
-
-      <Button title="Request Camera + Microphone" onPress={requestAllPermissions} />
-      <View style={styles.spacer} />
-      <Button title="Switch Camera" onPress={toggleCameraType} disabled={!hasCameraPermission} />
-
-      {permissionChecked && hasCameraPermission && isFocused ? (
-        <View style={styles.previewContainer}>
-          <Camera
-            ref={cameraRef}
-            style={styles.preview}
-            type={cameraType}
-            ratio="16:9"
-          />
+        <View style={styles.statusCard}>
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Camera</Text>
+            <View style={[
+              styles.statusBadge,
+              hasCameraPermission ? styles.grantedBadge : styles.pendingBadge,
+            ]}>
+              <Text style={[
+                styles.statusValue,
+                hasCameraPermission ? styles.grantedText : styles.pendingText,
+              ]}>
+                {hasCameraPermission ? 'Granted' : 'Not granted'}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.divider} />
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Microphone</Text>
+            <View style={[
+              styles.statusBadge,
+              hasMicrophonePermission ? styles.grantedBadge : styles.pendingBadge,
+            ]}>
+              <Text style={[
+                styles.statusValue,
+                hasMicrophonePermission ? styles.grantedText : styles.pendingText,
+              ]}>
+                {hasMicrophonePermission ? 'Granted' : 'Not granted'}
+              </Text>
+            </View>
+          </View>
+          <Text style={styles.cameraTypes}>
+            Available cameras: {cameraTypes.join(', ') || 'Checking device'}
+          </Text>
         </View>
-      ) : (
-        <View style={styles.previewPlaceholder}>
-          <Text style={styles.previewText}>Camera preview is unavailable until permissions are granted.</Text>
-        </View>
-      )}
+
+        <AppButton
+          title="Request Camera & Microphone Access"
+          onPress={requestAllPermissions}
+        />
+        <View style={styles.buttonSpacing} />
+        <AppButton
+          title="Switch Camera"
+          variant="secondary"
+          onPress={toggleCameraType}
+          disabled={!hasCameraPermission}
+        />
+
+        <Text style={styles.previewTitle}>Camera preview</Text>
+        {permissionChecked && hasCameraPermission && isFocused ? (
+          <View style={styles.previewContainer}>
+            <Camera
+              ref={cameraRef}
+              style={styles.preview}
+              type={cameraType}
+              ratio="16:9"
+            />
+          </View>
+        ) : (
+          <View style={styles.previewPlaceholder}>
+            <View style={styles.previewIcon}>
+              <Text style={styles.previewIconText}>CAM</Text>
+            </View>
+            <Text style={styles.previewText}>
+              Camera preview will appear here after access is granted.
+            </Text>
+          </View>
+        )}
+      </ScrollView>
     </View>
   );
 }
@@ -90,57 +140,132 @@ export default function PermissionsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    padding: 16,
-    backgroundColor: '#fff',
+    backgroundColor: colors.background,
+  },
+  content: {
+    padding: 20,
+    paddingBottom: 32,
+  },
+  eyebrow: {
+    marginBottom: 6,
+    color: colors.teal,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1,
   },
   title: {
-    fontSize: 28,
+    marginBottom: 6,
+    color: colors.ink,
+    fontSize: 25,
     fontWeight: '700',
-    marginBottom: 8,
+    letterSpacing: -0.3,
   },
   subtitle: {
-    fontSize: 16,
-    color: '#555',
-    marginBottom: 16,
-  },
-  statusBox: {
-    marginBottom: 16,
-    padding: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#ddd',
-    backgroundColor: '#f9f9f9',
-  },
-  statusText: {
+    marginBottom: 18,
+    color: colors.muted,
     fontSize: 14,
-    marginBottom: 4,
+    lineHeight: 21,
   },
-  spacer: {
-    height: 12,
+  statusCard: {
+    marginBottom: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 13,
+    backgroundColor: colors.surface,
+  },
+  statusRow: {
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  statusLabel: {
+    color: colors.ink,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  statusBadge: {
+    paddingVertical: 5,
+    paddingHorizontal: 9,
+    borderRadius: 20,
+  },
+  grantedBadge: {
+    backgroundColor: colors.greenSoft,
+  },
+  pendingBadge: {
+    backgroundColor: '#F5F1E5',
+  },
+  statusValue: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  grantedText: {
+    color: colors.green,
+  },
+  pendingText: {
+    color: '#786A3F',
+  },
+  divider: {
+    height: 1,
+    marginVertical: 6,
+    backgroundColor: colors.border,
+  },
+  cameraTypes: {
+    marginTop: 10,
+    color: colors.muted,
+    fontSize: 12,
+  },
+  buttonSpacing: {
+    height: 10,
+  },
+  previewTitle: {
+    marginTop: 24,
+    marginBottom: 10,
+    color: colors.ink,
+    fontSize: 16,
+    fontWeight: '700',
   },
   previewContainer: {
-    flex: 1,
-    marginTop: 16,
-    borderRadius: 12,
+    height: 220,
     overflow: 'hidden',
+    borderRadius: 14,
+    backgroundColor: '#263D30',
   },
   preview: {
     flex: 1,
     width: '100%',
   },
   previewPlaceholder: {
-    flex: 1,
-    marginTop: 16,
-    justifyContent: 'center',
+    minHeight: 180,
     alignItems: 'center',
-    borderRadius: 12,
+    justifyContent: 'center',
+    padding: 22,
     borderWidth: 1,
-    borderColor: '#ddd',
-    backgroundColor: '#f1f1f1',
+    borderColor: colors.border,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
+  },
+  previewIcon: {
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+    borderRadius: 15,
+    backgroundColor: colors.blueSoft,
+  },
+  previewIconText: {
+    color: colors.blue,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.4,
   },
   previewText: {
-    color: '#555',
+    maxWidth: 260,
+    color: colors.muted,
+    fontSize: 13,
+    lineHeight: 20,
     textAlign: 'center',
-    paddingHorizontal: 16,
   },
 });

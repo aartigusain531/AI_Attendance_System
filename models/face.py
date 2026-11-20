@@ -23,7 +23,18 @@ def load_face_encodings():
         print(f"Unable to load face model '{MODEL_FILE}': {error}. Starting with no known faces.")
         return [], []
 
-    return data.get("encodings", []), data.get("names", [])
+    encodings = []
+    names = []
+    seen = set()
+    for encoding, name in zip(data.get("encodings", []), data.get("names", [])):
+        key = (name, tuple(float(value) for value in encoding))
+        if key in seen:
+            continue
+        seen.add(key)
+        encodings.append(encoding)
+        names.append(name)
+
+    return encodings, names
 
 
 known_face_encodings, known_face_names = load_face_encodings()

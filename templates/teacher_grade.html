@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Select Grade | AI Attendance</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-1') }}">
     <style>
         * { box-sizing: border-box; }
         body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: linear-gradient(135deg, #0f172a, #164e63); color: #e2e8f0; font-family: Arial, sans-serif; }
@@ -20,7 +21,7 @@
         @media (max-width: 420px) { .grade-container { padding: 26px 20px; } .grades { grid-template-columns: repeat(3, 1fr); } }
     </style>
 </head>
-<body>
+<body class="app-page auth-page">
     <main class="grade-container">
         <h1>Choose Your Grade</h1>
         <p>

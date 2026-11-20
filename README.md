@@ -121,12 +121,21 @@ MODEL_TYPE = "hog"  # Use "cnn" for GPU
 
 # Voice Recognition
 SAMPLE_RATE = 16000
-VOICE_MATCH_THRESHOLD = 0.7
+VOICE_MATCH_THRESHOLD = 0.99
+VOICE_MATCH_MARGIN = 0.01
+VOICE_FACE_MATCH_THRESHOLD = 0.98
 
 # SMTP (Email)
 SMTP_SERVER = os.getenv("SMTP_SERVER", "")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
 ```
+
+Voice-only matching uses a conservative similarity cutoff and requires the top
+student match to be clearly ahead of the next candidate. When face recognition
+has already identified a student, voice verification compares only with that
+student's recordings and uses `VOICE_FACE_MATCH_THRESHOLD`. Adjust these
+settings only after validating with fresh recordings from enrolled and
+unenrolled speakers; stricter settings may require retries or manual review.
 
 ---
 

@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 import face_recognition
 from scipy.io import wavfile
+from scipy.fftpack import dct
 import json
 from sqlalchemy import text
 
@@ -49,6 +50,9 @@ from assistant.system_assistant import answer_system_question
 # Create Flask App
 # ==========================================
 app = Flask(__name__)
+
+# Keep template edits visible during local development without restarting Flask.
+app.config["TEMPLATES_AUTO_RELOAD"] = True
 
 # Registration submits several base64 voice samples in one form.
 app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
@@ -119,7 +123,7 @@ def ffmpeg_decode_audio(raw_bytes, target_sr=16000):
                 "-ar",
                 str(target_sr),
                 "-f",
-                "wav",
+                "s16le",
                 "pipe:1"
             ],
             input=raw_bytes,
@@ -127,19 +131,25 @@ def ffmpeg_decode_audio(raw_bytes, target_sr=16000):
             stderr=subprocess.PIPE,
             check=True
         )
-        with io.BytesIO(result.stdout) as stream:
-            return wavfile.read(stream)
+        audio = np.frombuffer(result.stdout, dtype="<i2").copy()
+        return target_sr, audio
     except Exception as error:
         print(f"Audio decode failed. Install ffmpeg or imageio-ffmpeg: {error}")
         return None, None
 
 
 def load_audio_bytes(raw_bytes, target_sr=16000):
-    try:
-        with io.BytesIO(raw_bytes) as stream:
-            return wavfile.read(stream)
-    except Exception:
-        return ffmpeg_decode_audio(raw_bytes, target_sr=target_sr)
+    if (
+        len(raw_bytes) >= 12
+        and raw_bytes[:4] in (b"RIFF", b"RIFX", b"RF64")
+        and raw_bytes[8:12] == b"WAVE"
+    ):
+        try:
+            with io.BytesIO(raw_bytes) as stream:
+                return wavfile.read(stream)
+        except (OSError, ValueError, EOFError):
+            pass
+    return ffmpeg_decode_audio(raw_bytes, target_sr=target_sr)
 
 
 def normalize_audio(audio):
@@ -208,47 +218,6 @@ def mel_filterbank(n_fft_bins, n_mels, sample_rate, fmin=0.0, fmax=None):
     return filter_bank
 
 
-def voice_features(audio, sample_rate, length_seconds=3, n_mels=40):
-    audio = normalize_audio(audio)
-    if len(audio) == 0:
-        return None
-
-    target_samples = int(sample_rate * length_seconds)
-    if len(audio) < target_samples:
-        audio = np.pad(audio, (0, target_samples - len(audio)))
-    else:
-        audio = audio[:target_samples]
-
-    n_fft = 512
-    hop_length = int(sample_rate * 0.010)
-    win_length = int(sample_rate * 0.025)
-    if win_length <= 0:
-        win_length = 256
-    window = np.hanning(win_length)
-
-    pad_amount = n_fft - (len(audio) - win_length) % hop_length
-    if pad_amount != n_fft:
-        audio = np.pad(audio, (0, pad_amount))
-
-    num_frames = 1 + (len(audio) - win_length) // hop_length
-    frames = np.lib.stride_tricks.as_strided(
-        audio,
-        shape=(num_frames, win_length),
-        strides=(audio.strides[0] * hop_length, audio.strides[0]),
-        writeable=False
-    )
-
-    frames = frames * window
-    spectrum = np.abs(np.fft.rfft(frames, n=n_fft, axis=1))**2
-    mel_fb = mel_filterbank(spectrum.shape[1], n_mels, sample_rate)
-    mel_spec = np.dot(spectrum, mel_fb.T)
-    log_mel = np.log(mel_spec + 1e-10)
-
-    features = np.mean(log_mel, axis=0)
-    features = (features - np.mean(features)) / (np.std(features) + 1e-9)
-    return features
-
-
 def generate_otp(length=6):
     return str(random.randint(10 ** (length - 1), (10 ** length) - 1)).zfill(length)
 
@@ -300,26 +269,91 @@ def verify_otp(email_address, otp):
     return True
 
 
-def voice_features(audio, sample_rate, length_seconds=3):
+def voice_features(audio, sample_rate, length_seconds=15, n_mels=40, n_coefficients=20):
+    if audio is None or sample_rate <= 0 or np.size(audio) == 0:
+        return None
     audio = normalize_audio(audio)
-    if len(audio) == 0:
+    if len(audio) < int(sample_rate * 0.025):
         return None
 
     target_samples = int(sample_rate * length_seconds)
-    if len(audio) < target_samples:
-        audio = np.pad(audio, (0, target_samples - len(audio)))
-    else:
-        audio = audio[:target_samples]
+    audio = audio[:target_samples]
+    win_length = int(sample_rate * 0.025)
+    hop_length = int(sample_rate * 0.010)
+    n_fft = 512
+    frames = np.lib.stride_tricks.sliding_window_view(audio, win_length)[::hop_length]
+    frames = frames * np.hanning(win_length)
 
-    window = np.hanning(len(audio))
-    spectrum = np.abs(np.fft.rfft(audio * window))
-    norm = np.linalg.norm(spectrum)
-    return spectrum / (norm + 1e-9)
+    frame_energy = np.sqrt(np.mean(frames**2, axis=1))
+    active_frames = frame_energy > max(float(frame_energy.max()) * 0.05, 0.01)
+    if not np.any(active_frames):
+        return None
+
+    spectrum = np.abs(np.fft.rfft(frames, n=n_fft, axis=1)) ** 2
+    mel_bank = mel_filterbank(
+        spectrum.shape[1],
+        n_mels,
+        sample_rate,
+        fmin=80.0,
+        fmax=min(7600.0, sample_rate / 2.0),
+    )
+    log_mel = np.log(np.dot(spectrum, mel_bank.T) + 1e-8)
+    coefficients = dct(log_mel, type=2, axis=1, norm="ortho")
+    voiced_coefficients = coefficients[active_frames, 1:n_coefficients + 1]
+    features = np.concatenate((
+        np.mean(voiced_coefficients, axis=0),
+        np.std(voiced_coefficients, axis=0),
+    ))
+    return features / (np.linalg.norm(features) + 1e-9)
 
 
-def match_voice(voice_bytes):
-    # Use cosine similarity on normalized spectral features.
-    # Higher similarity (closer to 1.0) is better.
+def voice_match_scores(query_features, eligible_rolls=None):
+    eligible_rolls = set(eligible_rolls) if eligible_rolls is not None else None
+    student_features = {}
+    supported_extensions = {".wav", ".webm", ".ogg", ".mp4"}
+
+    for filename in sorted(os.listdir(config.VOICE_DATASET)):
+        voice_path = os.path.join(config.VOICE_DATASET, filename)
+        if not os.path.isfile(voice_path):
+            continue
+        base_name, extension = os.path.splitext(filename)
+        if extension.lower() not in supported_extensions:
+            continue
+
+        roll_number = base_name
+        prefix, separator, suffix = base_name.rpartition("_")
+        if separator and suffix.isdigit():
+            roll_number = prefix
+        if eligible_rolls is not None and roll_number not in eligible_rolls:
+            continue
+
+        try:
+            with open(voice_path, "rb") as voice_file:
+                stored_sample_rate, stored_audio = load_audio_bytes(voice_file.read())
+            if stored_sample_rate is None or stored_audio is None:
+                continue
+            stored_audio = resample_audio(
+                normalize_audio(stored_audio),
+                stored_sample_rate,
+                config.SAMPLE_RATE,
+            )
+            stored_features = voice_features(stored_audio, config.SAMPLE_RATE)
+            if stored_features is None:
+                continue
+        except (OSError, ValueError, TypeError) as error:
+            app.logger.warning("Unable to process voice sample %s: %s", filename, error)
+            continue
+
+        student_features.setdefault(roll_number, []).append(stored_features)
+
+    scores = [
+        (roll_number, max(float(np.dot(query_features, sample)) for sample in samples))
+        for roll_number, samples in student_features.items()
+    ]
+    return sorted(scores, key=lambda match: match[1], reverse=True)
+
+
+def match_voice(voice_bytes, eligible_rolls=None, threshold=None):
     target_sr = config.SAMPLE_RATE
     sample_rate, audio = load_audio_bytes(voice_bytes)
     if sample_rate is None or audio is None:
@@ -331,55 +365,19 @@ def match_voice(voice_bytes):
     if query_spec is None:
         return None, None
 
-    def extract_roll_from_voice_filename(filename):
-        base = os.path.splitext(filename)[0]
-        if "_" in base:
-            prefix, suffix = base.rsplit("_", 1)
-            if suffix.isdigit():
-                return prefix
-        return base
-
-    best_roll = None
-    best_sim = -1.0
-    checked_files = 0
-
-    for filename in os.listdir(config.VOICE_DATASET):
-        voice_path = os.path.join(config.VOICE_DATASET, filename)
-        if not os.path.isfile(voice_path):
-            continue
-
-        try:
-            with open(voice_path, "rb") as f:
-                stored_bytes = f.read()
-            stored_sr, stored_audio = load_audio_bytes(stored_bytes)
-        except Exception:
-            continue
-
-        if stored_sr is None or stored_audio is None:
-            continue
-
-        stored_audio = resample_audio(normalize_audio(stored_audio), stored_sr, target_sr)
-        stored_spec = voice_features(stored_audio, target_sr)
-        if stored_spec is None:
-            continue
-
-        # Since features are normalized, dot product is cosine similarity
-        sim = float(np.dot(query_spec, stored_spec))
-        checked_files += 1
-        if sim > best_sim:
-            best_sim = sim
-            best_roll = extract_roll_from_voice_filename(filename)
-
-    threshold = getattr(config, "VOICE_MATCH_THRESHOLD", 0.7)
-    # Debug: show matching summary when no acceptable match found
-    if best_roll is None or best_sim < threshold:
-        try:
-            print(f"[DEBUG] match_voice: checked_files={checked_files} best_roll={best_roll} best_sim={best_sim:.4f} threshold={threshold}")
-        except Exception:
-            pass
+    matches = voice_match_scores(query_spec, eligible_rolls)
+    if not matches:
         return None, None
 
-    return best_roll, best_sim
+    best_roll, best_score = matches[0]
+    if threshold is None:
+        threshold = config.VOICE_MATCH_THRESHOLD
+    margin = config.VOICE_MATCH_MARGIN
+    score_gap = best_score - matches[1][1] if len(matches) > 1 else float("inf")
+    if best_score < threshold or score_gap < margin:
+        return None, None
+
+    return best_roll, best_score
 
 # ==========================================
 # Home Page
@@ -1194,6 +1192,13 @@ def recognize_face():
 
         rgb_img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
         face_locations = face_recognition.face_locations(rgb_img)
+        if len(face_locations) > 1:
+            return jsonify({
+                "recognized": False,
+                "ambiguous": True,
+                "face_count": len(face_locations),
+                "message": "More than one person is in view. Ensure only the student is in frame and try again."
+            })
         face_encodings = face_recognition.face_encodings(rgb_img, face_locations)
 
         if not face_encodings:
@@ -1454,7 +1459,13 @@ def recognize_voice():
     except Exception:
         return jsonify({"recognized": False, "message": "Invalid voice data."}), 400
 
-    roll_number, score = match_voice(voice_bytes)
+    eligible_rolls = {
+        roll_number
+        for (roll_number,) in Student.query.filter_by(
+            year=session["teacher_grade"]
+        ).with_entities(Student.roll_number).all()
+    }
+    roll_number, score = match_voice(voice_bytes, eligible_rolls)
     if not roll_number:
         return jsonify({"recognized": False, "message": "Voice not recognized."})
 
@@ -1494,7 +1505,6 @@ def voice_best_match():
     except Exception:
         return jsonify({"error": "invalid voice data"}), 400
 
-    # compute best match even if below threshold
     target_sr = config.SAMPLE_RATE
     sample_rate, audio = load_audio_bytes(voice_bytes)
     if sample_rate is None or audio is None:
@@ -1505,43 +1515,19 @@ def voice_best_match():
     if query_spec is None:
         return jsonify({"error": "no features"}), 400
 
-    best_match = None
-    best_sim = -1.0
-    for filename in os.listdir(config.VOICE_DATASET):
-        path = os.path.join(config.VOICE_DATASET, filename)
-        if not os.path.isfile(path):
-            continue
-        try:
-            with open(path, "rb") as f:
-                stored_bytes = f.read()
-            sr, stored_audio = load_audio_bytes(stored_bytes)
-            if sr is None or stored_audio is None:
-                continue
-            stored_audio = resample_audio(normalize_audio(stored_audio), sr, target_sr)
-            stored_spec = voice_features(stored_audio, target_sr)
-            if stored_spec is None:
-                continue
-            sim = float(np.dot(query_spec, stored_spec))
-            if sim > best_sim:
-                best_sim = sim
-                best_match = filename
-        except Exception:
-            continue
-
-    if not best_match:
+    eligible_rolls = {
+        roll_number
+        for (roll_number,) in Student.query.filter_by(
+            year=session["teacher_grade"]
+        ).with_entities(Student.roll_number).all()
+    }
+    matches = voice_match_scores(query_spec, eligible_rolls)
+    if not matches:
         return jsonify({"matched": False}), 200
 
-    def extract_roll_from_voice_filename(filename):
-        base = os.path.splitext(filename)[0]
-        if "_" in base:
-            prefix, suffix = base.rsplit("_", 1)
-            if suffix.isdigit():
-                return prefix
-        return base
-
-    roll = extract_roll_from_voice_filename(best_match)
+    roll, best_score = matches[0]
     student = Student.query.filter_by(roll_number=roll).first()
-    if not student or student.year != session["teacher_grade"]:
+    if not student:
         return jsonify({"matched": False}), 200
 
     return jsonify({
@@ -1551,7 +1537,7 @@ def voice_best_match():
             "roll_number": student.roll_number,
             "department": student.department
         },
-        "score": best_sim
+        "score": best_score
     })
 
 
@@ -1607,7 +1593,11 @@ def mark_attendance_api():
     # Verify the provided voice sample belongs to the same roll before marking attendance.
     score = None
     if roll_number:
-        matched_roll, score = match_voice(voice_bytes)
+        matched_roll, score = match_voice(
+            voice_bytes,
+            eligible_rolls={str(roll_number)},
+            threshold=config.VOICE_FACE_MATCH_THRESHOLD,
+        )
         if not matched_roll:
             return jsonify({"success": False, "message": "Voice did not match any registered student."}), 400
 

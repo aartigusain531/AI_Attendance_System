@@ -78,7 +78,9 @@ MODEL_TYPE = "hog"      # Use "cnn" if you have a GPU
 SAMPLE_RATE = 16000
 CHANNELS = 1
 VOICE_DURATION = 5
-VOICE_MATCH_THRESHOLD = 0.6
+VOICE_MATCH_THRESHOLD = float(os.getenv("VOICE_MATCH_THRESHOLD", "0.99"))
+VOICE_MATCH_MARGIN = float(os.getenv("VOICE_MATCH_MARGIN", "0.01"))
+VOICE_FACE_MATCH_THRESHOLD = float(os.getenv("VOICE_FACE_MATCH_THRESHOLD", "0.98"))
 
 # ==============================
 # Attendance Settings
