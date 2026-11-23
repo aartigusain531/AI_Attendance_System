@@ -72,30 +72,33 @@ hosting platform.
 AI_Attendance_System/
 ├── app.py                 # Main Flask application
 ├── config.py             # Configuration settings
-├── utils.py              # Python utility functions
 ├── requirements.txt      # Python dependencies
 ├── setup.py              # Python package setup
+├── setup_admin.py         # Create the administrator account
 │
 ├── models/
 │   ├── database.py       # SQLAlchemy models
 │   ├── attendance.py     # Attendance management
 │   ├── face.py           # Face recognition
-│   ├── voice.py          # Voice recognition
 │   └── train_face.py     # Face model training
 │
 ├── assistant/
-│   └── attendance_assistant.py # Live database-backed attendance Q&A
+│   ├── attendance_assistant.py # Live database-backed attendance Q&A
+│   └── system_assistant.py     # System help assistant
 │
 ├── templates/            # Flask HTML templates
 │   ├── index.html
 │   ├── login.html
 │   ├── register.html
 │   ├── dashboard.html
-│   └── attendance.html
+│   ├── attendance.html
+│   ├── attendance_calendar.html
+│   ├── manage_teachers.html
+│   └── teacher_grade.html
 │
 ├── static/
 │   ├── css/style.css     # Styling
-│   └── js/app.js         # Client-side logic
+│   └── js/               # Client-side and media-permission logic
 │
 └── dataset/
     ├── faces/            # Face images
