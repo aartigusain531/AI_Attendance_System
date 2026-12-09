@@ -140,6 +140,32 @@ student's recordings and uses `VOICE_FACE_MATCH_THRESHOLD`. Adjust these
 settings only after validating with fresh recordings from enrolled and
 unenrolled speakers; stricter settings may require retries or manual review.
 
+### Google Sheets attendance sync
+
+The app can sync existing and newly marked attendance to a Google Sheet. Create
+a Google Cloud service account, enable the Google Sheets API, and share the
+spreadsheet with the service account's `client_email` with **Editor** access.
+Keep its JSON key outside the repository. The public “Anyone with the link”
+setting does not grant write access.
+
+Set these environment variables before starting the app:
+
+```bash
+export GOOGLE_SHEETS_CREDENTIALS_FILE="/path/outside/repository/service-account.json"
+export GOOGLE_SHEETS_SPREADSHEET_ID="spreadsheet-id-from-the-url"
+export GOOGLE_SHEETS_GID="0"
+```
+
+`GOOGLE_SHEETS_GID` selects the worksheet tab (`gid` in its URL; defaults to
+`0`). The app creates a detailed attendance log with one row per attendance
+record, including class, date, time, roll number, student name, status,
+verification method, and the local record ID. The selected tab must be empty
+or already use these headers. Existing attendance is queued and synced at
+startup; new attendance is synced when marked. If Google is temporarily
+unavailable, records remain queued and are retried at the next startup or
+attendance mark. Sync errors are logged and reported with the attendance
+result; the local database remains authoritative.
+
 ---
 
 ## 📊 API Endpoints

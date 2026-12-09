@@ -3,3 +3,5 @@ node_modules/
 __pycache__/
 *.pycattendance.db
 *.db
+google-service-account*.json
+service-account*.json

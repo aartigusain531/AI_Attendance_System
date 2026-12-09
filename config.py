@@ -86,6 +86,13 @@ VOICE_FACE_MATCH_THRESHOLD = float(os.getenv("VOICE_FACE_MATCH_THRESHOLD", "0.98
 # Attendance Settings
 # ==============================
 ALLOW_ONE_ATTENDANCE_PER_DAY = True
+GOOGLE_SHEETS_CREDENTIALS_FILE = os.getenv(
+    "GOOGLE_SHEETS_CREDENTIALS_FILE", ""
+).strip()
+GOOGLE_SHEETS_SPREADSHEET_ID = os.getenv(
+    "GOOGLE_SHEETS_SPREADSHEET_ID", ""
+).strip()
+GOOGLE_SHEETS_GID = os.getenv("GOOGLE_SHEETS_GID", "0").strip()
 
 # ==============================
 # OTP Settings

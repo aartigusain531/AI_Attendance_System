@@ -43,6 +43,11 @@ from models.database import (
 )
 
 from models.attendance import AttendanceManager
+from integrations.google_sheets import (
+    GoogleSheetsSyncError,
+    enqueue_existing_attendance,
+    sync_pending_attendance,
+)
 from assistant.attendance_assistant import answer_attendance_question
 from assistant.system_assistant import answer_system_question
 
@@ -94,6 +99,14 @@ app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = config.SQLALCHEMY_TRACK_MODIFICAT
 
 # Initialize Database
 init_database(app)
+
+if config.GOOGLE_SHEETS_CREDENTIALS_FILE or config.GOOGLE_SHEETS_SPREADSHEET_ID:
+    with app.app_context():
+        try:
+            enqueue_existing_attendance()
+            sync_pending_attendance()
+        except GoogleSheetsSyncError as error:
+            app.logger.error("Google Sheets attendance sync is pending: %s", error)
 
 otp_store = {}
 
