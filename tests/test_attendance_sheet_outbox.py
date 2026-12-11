@@ -1,10 +1,13 @@
-from datetime import date, time
+from datetime import date, datetime, time, timedelta
 
 import pytest
 from flask import Flask
 
 import config
-from integrations.google_sheets import enqueue_existing_attendance
+from integrations.google_sheets import (
+    enqueue_existing_attendance,
+    sync_pending_attendance,
+)
 from models.attendance import AttendanceManager
 from models.database import (
     Attendance,
@@ -41,17 +44,67 @@ def attendance_app(tmp_path, monkeypatch):
         db.session.remove()
 
 
-def test_new_attendance_is_queued_for_sync(attendance_app):
+def test_new_attendance_is_queued_for_sync(attendance_app, monkeypatch):
     app, student_id = attendance_app
+    monkeypatch.setattr(config, "GOOGLE_SHEETS_CREDENTIALS_FILE", "service-account.json")
+    monkeypatch.setattr(config, "GOOGLE_SHEETS_SPREADSHEET_ID", "spreadsheet-id")
+    monkeypatch.setattr(
+        "models.attendance.sync_pending_attendance",
+        lambda: pytest.fail("attendance should not sync immediately"),
+        raising=False,
+    )
 
     with app.app_context():
         student = db.session.get(Student, student_id)
-        success, _ = AttendanceManager.mark_attendance(student)
+        success, message = AttendanceManager.mark_attendance(student)
 
         assert success
+        assert "sync is queued" in message
         assert Attendance.query.count() == 1
         assert AttendanceSheetSync.query.count() == 1
         assert AttendanceSheetSync.query.first().synced_at is None
+
+
+def test_sync_waits_until_attendance_is_at_least_30_minutes_old(
+    attendance_app, monkeypatch
+):
+    app, student_id = attendance_app
+    monkeypatch.setattr(config, "GOOGLE_SHEETS_CREDENTIALS_FILE", "service-account.json")
+    monkeypatch.setattr(config, "GOOGLE_SHEETS_SPREADSHEET_ID", "spreadsheet-id")
+    monkeypatch.setattr("integrations.google_sheets._build_service", lambda _: object())
+    uploaded_ids = []
+    monkeypatch.setattr(
+        "integrations.google_sheets.sync_attendance_rows",
+        lambda service, spreadsheet_id, gid, records: uploaded_ids.extend(
+            record.id for record in records
+        ) or len(records),
+    )
+
+    with app.app_context():
+        old_record = Attendance(
+            student_id=student_id,
+            date=date(2026, 12, 8),
+            time=time(9, 0),
+            created_at=datetime.utcnow() - timedelta(minutes=31),
+        )
+        recent_record = Attendance(
+            student_id=student_id,
+            date=date(2026, 12, 9),
+            time=time(9, 0),
+            created_at=datetime.utcnow() - timedelta(minutes=1),
+        )
+        db.session.add_all([old_record, recent_record])
+        db.session.flush()
+        db.session.add_all([
+            AttendanceSheetSync(attendance_id=old_record.id),
+            AttendanceSheetSync(attendance_id=recent_record.id),
+        ])
+        db.session.commit()
+
+        assert sync_pending_attendance() == 1
+        assert uploaded_ids == [old_record.id]
+        assert db.session.get(AttendanceSheetSync, old_record.id).synced_at is not None
+        assert db.session.get(AttendanceSheetSync, recent_record.id).synced_at is None
 
 
 def test_existing_attendance_is_enqueued_only_once(attendance_app, monkeypatch):

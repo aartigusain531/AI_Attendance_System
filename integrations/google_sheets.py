@@ -1,23 +1,14 @@
 """Google Sheets synchronization for attendance records."""
 
-from datetime import datetime, timezone
+import calendar
+from datetime import date, datetime, timedelta, timezone
+import threading
 
 import config
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
-from models.database import Attendance, AttendanceSheetSync, db
-
-
-HEADERS = [
-    "Attendance Record ID",
-    "Class",
-    "Date",
-    "Time",
-    "Roll Number",
-    "Student Name",
-    "Status",
-    "Verification Method",
-]
+from models.database import Attendance, AttendanceSheetSync, Student, db
 
 
 class GoogleSheetsSyncError(RuntimeError):
@@ -64,25 +55,7 @@ def _build_service(credentials_file):
         ) from error
 
 
-def _record_row(record):
-    student = record.student
-    if student is None:
-        raise GoogleSheetsSyncError(
-            f"Attendance record {record.id} has no associated student."
-        )
-    return [
-        str(record.id),
-        student.year or "",
-        record.date.isoformat(),
-        record.time.isoformat(timespec="seconds"),
-        student.roll_number,
-        student.name,
-        record.status or "",
-        record.verification_method or "",
-    ]
-
-
-def _worksheet_title(service, spreadsheet_id, gid):
+def _spreadsheet_sheets(service, spreadsheet_id):
     from googleapiclient.errors import HttpError
 
     try:
@@ -94,64 +67,205 @@ def _worksheet_title(service, spreadsheet_id, gid):
         raise GoogleSheetsSyncError(
             f"Could not read the spreadsheet metadata: {error}"
         ) from error
-
-    for sheet in metadata.get("sheets", []):
-        properties = sheet.get("properties", {})
-        if properties.get("sheetId") == gid:
-            return properties["title"]
-    raise GoogleSheetsSyncError(f"No worksheet tab has gid={gid}.")
+    return [
+        sheet.get("properties", {})
+        for sheet in metadata.get("sheets", [])
+    ]
 
 
-def sync_attendance_rows(service, spreadsheet_id, gid, records):
-    """Write records not already present, identified by their local record ID."""
+def _monthly_headers(year, month):
+    month_days = calendar.monthrange(year, month)[1]
+    return [
+        "S. No.",
+        "Student Name",
+        *(str(day) for day in range(1, month_days + 1)),
+        "Total day Present",
+        "Total day Absent",
+    ]
+
+
+def build_monthly_attendance_values(students, attendances, year, month, today=None):
+    """Build the monthly student-by-date attendance table for Google Sheets."""
+    today = today or date.today()
+    month_start = date(year, month, 1)
+    month_end = date(year, month, calendar.monthrange(year, month)[1])
+    headers = _monthly_headers(year, month)
+    present_dates = {}
+    for record in attendances:
+        if (record.date.year, record.date.month) != (year, month):
+            continue
+        if (record.status or "").casefold() == "present":
+            present_dates.setdefault(record.student_id, set()).add(record.date)
+
+    last_absence_day = min(month_end, today - timedelta(days=1))
+    values = [headers]
+    for serial_number, student in enumerate(students, start=1):
+        registration_date = (
+            student.registered_on.date()
+            if student.registered_on
+            else month_start
+        )
+        active_start = max(month_start, registration_date)
+        student_present_dates = present_dates.get(student.id, set())
+        day_cells = []
+        present_count = 0
+        absent_count = 0
+        for day in range(1, month_end.day + 1):
+            current_date = date(year, month, day)
+            is_workday = current_date.weekday() < 5
+            is_present = current_date in student_present_dates
+            if is_present and active_start <= current_date <= today:
+                present_count += 1
+
+            if current_date < active_start or current_date > today:
+                day_cells.append("")
+            elif is_present:
+                day_cells.append("P")
+            elif not is_workday:
+                day_cells.append("")
+            elif current_date == today:
+                day_cells.append("")
+            else:
+                day_cells.append("A")
+
+            if (
+                is_workday
+                and active_start <= current_date <= last_absence_day
+                and current_date not in student_present_dates
+            ):
+                absent_count += 1
+
+        values.append([
+            serial_number,
+            student.name,
+            *day_cells,
+            present_count,
+            absent_count,
+        ])
+    return values
+
+
+def _ensure_month_worksheet(service, spreadsheet_id, gid, year, month, headers):
     from googleapiclient.errors import HttpError
 
-    title = _worksheet_title(service, spreadsheet_id, gid)
+    title = date(year, month, 1).strftime("%B %Y")
+    sheets = _spreadsheet_sheets(service, spreadsheet_id)
+    target_sheet = next((sheet for sheet in sheets if sheet.get("title") == title), None)
+    if target_sheet:
+        return title
+
+    selected_sheet = next(
+        (sheet for sheet in sheets if sheet.get("sheetId") == gid),
+        None,
+    )
+    if selected_sheet and date.today().year == year and date.today().month == month:
+        selected_title = selected_sheet.get("title", "")
+        quoted_selected_title = "'" + selected_title.replace("'", "''") + "'"
+        values = service.spreadsheets().values().get(
+            spreadsheetId=spreadsheet_id,
+            range=f"{quoted_selected_title}!A1:AZ1000",
+        ).execute().get("values", [])
+        if len(values) <= 1:
+            try:
+                service.spreadsheets().batchUpdate(
+                    spreadsheetId=spreadsheet_id,
+                    body={"requests": [{
+                        "updateSheetProperties": {
+                            "properties": {
+                                "sheetId": gid,
+                                "title": title,
+                            },
+                            "fields": "title",
+                        }
+                    }]},
+                ).execute()
+            except HttpError as error:
+                raise GoogleSheetsSyncError(
+                    f"Could not name the monthly worksheet '{title}': {error}"
+                ) from error
+            return title
+
+    try:
+        service.spreadsheets().batchUpdate(
+            spreadsheetId=spreadsheet_id,
+            body={"requests": [{
+                "addSheet": {
+                    "properties": {
+                        "title": title,
+                        "gridProperties": {
+                            "rowCount": max(1000, len(headers) + 1),
+                            "columnCount": len(headers),
+                        },
+                    }
+                }
+            }]},
+        ).execute()
+    except HttpError as error:
+        raise GoogleSheetsSyncError(
+            f"Could not create the monthly worksheet '{title}': {error}"
+        ) from error
+    return title
+
+
+def _write_monthly_values(service, spreadsheet_id, title, values):
+    from googleapiclient.errors import HttpError
+
     quoted_title = "'" + title.replace("'", "''") + "'"
     values_api = service.spreadsheets().values()
     try:
-        result = values_api.get(
+        values_api.clear(
             spreadsheetId=spreadsheet_id,
-            range=f"{quoted_title}!A:H",
+            range=f"{quoted_title}!A:AZ",
         ).execute()
-        values = result.get("values", [])
-
-        if not values:
-            values_api.update(
-                spreadsheetId=spreadsheet_id,
-                range=f"{quoted_title}!A1:H1",
-                valueInputOption="RAW",
-                body={"values": [HEADERS]},
-            ).execute()
-            existing_ids = set()
-        else:
-            if values[0] != HEADERS:
-                raise GoogleSheetsSyncError(
-                    "The selected worksheet must be empty or have the expected "
-                    "attendance headers in row 1."
-                )
-            existing_ids = {
-                row[0] for row in values[1:] if row and row[0]
-            }
-
-        new_rows = [
-            _record_row(record)
-            for record in records
-            if str(record.id) not in existing_ids
-        ]
-        if new_rows:
-            values_api.append(
-                spreadsheetId=spreadsheet_id,
-                range=f"{quoted_title}!A:H",
-                valueInputOption="RAW",
-                insertDataOption="INSERT_ROWS",
-                body={"values": new_rows},
-            ).execute()
-        return len(new_rows)
+        values_api.update(
+            spreadsheetId=spreadsheet_id,
+            range=f"{quoted_title}!A1",
+            valueInputOption="RAW",
+            body={"values": values},
+        ).execute()
     except HttpError as error:
         raise GoogleSheetsSyncError(
-            f"Google Sheets rejected the attendance update: {error}"
+            f"Google Sheets rejected the monthly attendance update: {error}"
         ) from error
+
+
+def sync_attendance_month(service, spreadsheet_id, gid, year, month):
+    """Rebuild one month tab from the current roster and aged local records."""
+    headers = _monthly_headers(year, month)
+    title = _ensure_month_worksheet(
+        service, spreadsheet_id, gid, year, month, headers
+    )
+    eligible_before = datetime.utcnow() - timedelta(
+        seconds=config.GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS
+    )
+    month_start = date(year, month, 1)
+    month_end = date(year, month, calendar.monthrange(year, month)[1])
+    students = Student.query.order_by(Student.name, Student.roll_number).all()
+    attendances = (
+        Attendance.query.filter(
+            Attendance.date >= month_start,
+            Attendance.date <= month_end,
+            Attendance.created_at <= eligible_before,
+        )
+        .order_by(Attendance.id)
+        .all()
+    )
+    values = build_monthly_attendance_values(
+        students, attendances, year, month
+    )
+    _write_monthly_values(service, spreadsheet_id, title, values)
+    return len(students)
+
+
+def sync_attendance_rows(service, spreadsheet_id, gid, records):
+    """Rebuild monthly tabs affected by the supplied attendance records."""
+    months = sorted({
+        (record.date.year, record.date.month)
+        for record in records
+    })
+    for year, month in months:
+        sync_attendance_month(service, spreadsheet_id, gid, year, month)
+    return len(records)
 
 
 def enqueue_existing_attendance():
@@ -173,9 +287,13 @@ def sync_pending_attendance():
     if settings is None:
         return 0
 
+    eligible_before = datetime.utcnow() - timedelta(
+        seconds=config.GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS
+    )
     pending = (
         AttendanceSheetSync.query.filter(AttendanceSheetSync.synced_at.is_(None))
         .join(Attendance)
+        .filter(Attendance.created_at <= eligible_before)
         .order_by(Attendance.id)
         .all()
     )
@@ -184,13 +302,64 @@ def sync_pending_attendance():
 
     credentials_file, spreadsheet_id, gid = settings
     service = _build_service(credentials_file)
-    synced_count = sync_attendance_rows(
-        service,
-        spreadsheet_id,
-        gid,
-        [entry.attendance for entry in pending],
+    sync_attendance_rows(
+        service, spreadsheet_id, gid, [entry.attendance for entry in pending]
     )
     for entry in pending:
         entry.synced_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.session.commit()
-    return synced_count
+    return len(pending)
+
+
+def start_attendance_sync_scheduler(app, interval_seconds=None):
+    """Start a background worker that syncs queued records after the delay."""
+    interval_seconds = (
+        config.GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS
+        if interval_seconds is None
+        else interval_seconds
+    )
+    if interval_seconds <= 0:
+        raise ValueError("The Google Sheets sync interval must be positive.")
+
+    scheduler_key = "attendance_sheet_sync_thread"
+    if scheduler_key in app.extensions:
+        return app.extensions[scheduler_key]
+
+    def run_scheduler():
+        last_report_date = None
+        while True:
+            threading.Event().wait(min(interval_seconds, 60))
+            today = date.today()
+            with app.app_context():
+                try:
+                    enqueue_existing_attendance()
+                    synced_count = sync_pending_attendance()
+                    if last_report_date != today:
+                        settings = _settings()
+                        if settings is not None:
+                            credentials_file, spreadsheet_id, gid = settings
+                            sync_attendance_month(
+                                _build_service(credentials_file),
+                                spreadsheet_id,
+                                gid,
+                                today.year,
+                                today.month,
+                            )
+                        last_report_date = today
+                except (GoogleSheetsSyncError, SQLAlchemyError):
+                    app.logger.exception("Google Sheets attendance sync failed; records remain queued.")
+                    continue
+                if synced_count:
+                    app.logger.info(
+                        "Synced %s attendance record(s) to Google Sheets.",
+                        synced_count,
+                    )
+
+    worker = threading.Thread(
+        target=run_scheduler,
+        name="google-sheets-attendance-sync",
+        daemon=True,
+    )
+    app.extensions[scheduler_key] = worker
+    worker.start()
+    return worker

@@ -22,9 +22,17 @@ source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 
+# If .env does not exist yet, copy the template and edit it
+cp -n .env.example .env
+
 # Run the application
 python app.py
 ```
+
+The app loads `.env` from the project root automatically. Values already set
+in the shell or hosting environment take precedence. Keep credentials and
+other private values in `.env`; do not commit that file. `.env.example`
+documents the available settings.
 
 Ubuntu 26.04 ships Python 3.14 by default, which is not compatible with this
 project's pinned computer-vision dependencies. If `python3.11` is unavailable,
@@ -146,25 +154,24 @@ The app can sync existing and newly marked attendance to a Google Sheet. Create
 a Google Cloud service account, enable the Google Sheets API, and share the
 spreadsheet with the service account's `client_email` with **Editor** access.
 Keep its JSON key outside the repository. The public “Anyone with the link”
-setting does not grant write access.
+setting does not grant write access. Set `GOOGLE_SHEETS_CREDENTIALS_FILE`,
+`GOOGLE_SHEETS_SPREADSHEET_ID`, and optionally `GOOGLE_SHEETS_GID` in `.env`.
 
-Set these environment variables before starting the app:
+`GOOGLE_SHEETS_GID` selects the initial worksheet tab (`gid` in its URL;
+defaults to `0`). The app creates a separate worksheet for each month, with
+one row per registered student, a column for each date, and present/absent
+totals. Date cells use `P` for present and `A` for absent. Weekdays (Monday
+through Friday) are counted as working days; weekends are not counted, and
+there is currently no holiday calendar. The working-day total is not shown as
+a separate column. The current date remains provisional until the next day
+when calculating absences.
 
-```bash
-export GOOGLE_SHEETS_CREDENTIALS_FILE="/path/outside/repository/service-account.json"
-export GOOGLE_SHEETS_SPREADSHEET_ID="spreadsheet-id-from-the-url"
-export GOOGLE_SHEETS_GID="0"
-```
-
-`GOOGLE_SHEETS_GID` selects the worksheet tab (`gid` in its URL; defaults to
-`0`). The app creates a detailed attendance log with one row per attendance
-record, including class, date, time, roll number, student name, status,
-verification method, and the local record ID. The selected tab must be empty
-or already use these headers. Existing attendance is queued and synced at
-startup; new attendance is synced when marked. If Google is temporarily
-unavailable, records remain queued and are retried at the next startup or
-attendance mark. Sync errors are logged and reported with the attendance
-result; the local database remains authoritative.
+Attendance is first saved locally. A background worker uploads the relevant
+monthly table after queued attendance has been in SQLite for at least 30
+minutes, checking for eligible records every minute. If Google is temporarily
+unavailable, records remain queued and the worker retries on its next check.
+The delay can be changed with `GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS`. Sync
+errors are logged; the local database remains authoritative.
 
 ---
 

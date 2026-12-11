@@ -1,5 +1,4 @@
 from datetime import datetime
-from integrations.google_sheets import GoogleSheetsSyncError, sync_pending_attendance
 from models.database import db, Student, Attendance, AttendanceSheetSync
 
 
@@ -46,15 +45,7 @@ class AttendanceManager:
         db.session.add(AttendanceSheetSync(attendance_id=attendance.id))
         db.session.commit()
 
-        try:
-            sync_pending_attendance()
-        except GoogleSheetsSyncError as error:
-            return True, (
-                f"Attendance marked for {student.name}; Google Sheets sync is "
-                f"pending: {error}"
-            )
-
-        return True, f"Attendance marked for {student.name}"
+        return True, f"Attendance marked for {student.name}; Google Sheets sync is queued."
 
     @staticmethod
     def get_today_attendance():

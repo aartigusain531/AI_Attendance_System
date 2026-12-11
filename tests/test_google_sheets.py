@@ -1,83 +1,101 @@
-from datetime import date, time
+from datetime import date, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import pytest
-
 from integrations.google_sheets import (
-    HEADERS,
-    GoogleSheetsSyncError,
-    sync_attendance_rows,
+    _ensure_month_worksheet,
+    _monthly_headers,
+    _write_monthly_values,
+    build_monthly_attendance_values,
 )
 
 
-def _record(record_id):
-    student = SimpleNamespace(
-        year="11th",
-        roll_number=f"R{record_id}",
-        name=f"Student {record_id}",
-    )
-    return SimpleNamespace(
-        id=record_id,
-        student=student,
-        date=date(2026, 12, 8),
-        time=time(9, 5, 6),
-        status="Present",
-        verification_method="Face + Voice",
+def test_monthly_table_marks_weekdays_and_calculates_totals():
+    students = [
+        SimpleNamespace(
+            id=1,
+            name="Student One",
+            registered_on=datetime(2026, 3, 4),
+        ),
+        SimpleNamespace(
+            id=2,
+            name="Student Two",
+            registered_on=datetime(2026, 3, 9),
+        ),
+    ]
+    attendances = [
+        SimpleNamespace(
+            student_id=1,
+            date=date(2026, 3, 4),
+            status="Present",
+        ),
+        SimpleNamespace(
+            student_id=1,
+            date=date(2026, 3, 10),
+            status="Present",
+        ),
+    ]
+
+    values = build_monthly_attendance_values(
+        students,
+        attendances,
+        2026,
+        3,
+        today=date(2026, 3, 10),
     )
 
+    assert values[0] == [
+        "S. No.",
+        "Student Name",
+        *(str(day) for day in range(1, 32)),
+        "Total day Present",
+        "Total day Absent",
+    ]
+    first_student = values[1]
+    assert first_student[2:12] == ["", "", "", "P", "A", "A", "", "", "A", "P"]
+    assert first_student[-2:] == [2, 3]
+    second_student = values[2]
+    assert second_student[2:12] == ["", "", "", "", "", "", "", "", "A", ""]
+    assert second_student[-2:] == [0, 1]
 
-def _service(existing_values):
+
+def test_month_headers_follow_month_length():
+    assert _monthly_headers(2026, 2) == [
+        "S. No.",
+        "Student Name",
+        *(str(day) for day in range(1, 29)),
+        "Total day Present",
+        "Total day Absent",
+    ]
+
+
+def test_month_sheet_is_created_and_table_replaces_previous_cells():
     service = MagicMock()
     service.spreadsheets().get.return_value.execute.return_value = {
-        "sheets": [{"properties": {"sheetId": 0, "title": "Class 'A'"}}],
+        "sheets": [{"properties": {"sheetId": 0, "title": "Sheet1"}}],
     }
-    service.spreadsheets().values().get.return_value.execute.return_value = {
-        "values": existing_values,
-    }
-    return service
+    headers = _monthly_headers(2000, 1)
 
-
-def test_sync_initializes_empty_tab_and_appends_rows():
-    service = _service([])
-
-    count = sync_attendance_rows(service, "spreadsheet-id", 0, [_record(23)])
-
-    values = service.spreadsheets().values()
-    values.update.assert_called_once_with(
-        spreadsheetId="spreadsheet-id",
-        range="'Class ''A'''!A1:H1",
-        valueInputOption="RAW",
-        body={"values": [HEADERS]},
+    title = _ensure_month_worksheet(
+        service,
+        "spreadsheet-id",
+        0,
+        2000,
+        1,
+        headers,
     )
-    values.append.assert_called_once_with(
+    values = [headers, [1, "Student", *("" for _ in range(31)), 0, 0]]
+    _write_monthly_values(service, "spreadsheet-id", title, values)
+
+    service.spreadsheets().batchUpdate.assert_called_once()
+    values_api = service.spreadsheets().values()
+    values_api.clear.assert_called_once_with(
         spreadsheetId="spreadsheet-id",
-        range="'Class ''A'''!A:H",
-        valueInputOption="RAW",
-        insertDataOption="INSERT_ROWS",
-        body={
-            "values": [[
-                "23", "11th", "2026-12-08", "09:05:06", "R23",
-                "Student 23", "Present", "Face + Voice",
-            ]],
-        },
+        range="'January 2000'!A:AZ",
     )
-    assert count == 1
-
-
-def test_sync_skips_record_ids_already_in_sheet():
-    service = _service([HEADERS, ["23"]])
-
-    count = sync_attendance_rows(service, "spreadsheet-id", 0, [_record(23), _record(24)])
-
-    service.spreadsheets().values().append.assert_called_once()
-    assert count == 1
-
-
-def test_sync_rejects_a_nonempty_tab_with_different_headers():
-    service = _service([["Existing data"]])
-
-    with pytest.raises(GoogleSheetsSyncError, match="expected attendance headers"):
-        sync_attendance_rows(service, "spreadsheet-id", 0, [_record(23)])
-
-    service.spreadsheets().values().append.assert_not_called()
+    values_api.update.assert_called_once_with(
+        spreadsheetId="spreadsheet-id",
+        range="'January 2000'!A1",
+        valueInputOption="RAW",
+        body={"values": values},
+    )

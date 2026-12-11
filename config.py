@@ -1,9 +1,11 @@
 import os
+from dotenv import load_dotenv
 
 # ==============================
 # Project Base Directory
 # ==============================
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+load_dotenv(os.path.join(BASE_DIR, ".env"), override=False)
 
 # ==============================
 # Database
@@ -93,6 +95,9 @@ GOOGLE_SHEETS_SPREADSHEET_ID = os.getenv(
     "GOOGLE_SHEETS_SPREADSHEET_ID", ""
 ).strip()
 GOOGLE_SHEETS_GID = os.getenv("GOOGLE_SHEETS_GID", "0").strip()
+GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS = int(
+    os.getenv("GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS", "1800")
+)
 
 # ==============================
 # OTP Settings

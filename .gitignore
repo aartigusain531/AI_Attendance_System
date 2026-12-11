@@ -1,7 +1,9 @@
 .venv
 node_modules/
 __pycache__/
-*.pycattendance.db
+*.pyc
+.env
 *.db
 google-service-account*.json
 service-account*.json
+key.json
