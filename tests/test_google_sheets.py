@@ -99,3 +99,37 @@ def test_month_sheet_is_created_and_table_replaces_previous_cells():
         valueInputOption="RAW",
         body={"values": values},
     )
+
+
+def test_month_table_formats_header_present_and_absent_cells():
+    service = MagicMock()
+    service.spreadsheets().get.return_value.execute.return_value = {
+        "sheets": [{"properties": {"sheetId": 7, "title": "January 2000"}}],
+    }
+    headers = _monthly_headers(2000, 1)
+    values = [headers, [1, "Student", "P", "A", *("" for _ in range(27)), 1, 1]]
+
+    _write_monthly_values(service, "spreadsheet-id", "January 2000", values)
+
+    batch_call = service.spreadsheets().batchUpdate.call_args
+    requests = batch_call.kwargs["body"]["requests"]
+    header_format = next(
+        request["repeatCell"]
+        for request in requests
+        if "repeatCell" in request
+        and request["repeatCell"]["range"]["startRowIndex"] == 0
+    )
+    assert header_format["cell"]["userEnteredFormat"]["backgroundColor"] == {
+        "red": 41 / 255,
+        "green": 79 / 255,
+        "blue": 57 / 255,
+    }
+
+    conditional_rules = [
+        request["addConditionalFormatRule"]["rule"]
+        for request in requests
+        if "addConditionalFormatRule" in request
+    ]
+    assert len(conditional_rules) == 2
+    assert conditional_rules[0]["booleanRule"]["condition"]["values"][0]["userEnteredValue"] == "P"
+    assert conditional_rules[1]["booleanRule"]["condition"]["values"][0]["userEnteredValue"] == "A"

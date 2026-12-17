@@ -223,6 +223,152 @@ def _write_monthly_values(service, spreadsheet_id, title, values):
             valueInputOption="RAW",
             body={"values": values},
         ).execute()
+
+        sheet_id = None
+        for sheet in _spreadsheet_sheets(service, spreadsheet_id):
+            if sheet.get("title") == title:
+                sheet_id = sheet.get("sheetId")
+                break
+
+        if sheet_id is not None:
+            column_count = len(values[0]) if values else 0
+            row_count = len(values)
+            day_start_column = 2
+            day_end_column = max(day_start_column, column_count - 2)
+            requests = [
+                {
+                    "repeatCell": {
+                        "range": {
+                            "sheetId": sheet_id,
+                            "startRowIndex": 0,
+                            "endRowIndex": 1,
+                            "startColumnIndex": 0,
+                            "endColumnIndex": column_count,
+                        },
+                        "cell": {
+                            "userEnteredFormat": {
+                                "backgroundColor": {
+                                    "red": 41 / 255,
+                                    "green": 79 / 255,
+                                    "blue": 57 / 255,
+                                },
+                                "horizontalAlignment": "CENTER",
+                                "textFormat": {
+                                    "foregroundColor": {
+                                        "red": 1,
+                                        "green": 1,
+                                        "blue": 1,
+                                    },
+                                    "bold": True,
+                                },
+                            }
+                        },
+                        "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,textFormat)",
+                    }
+                },
+                {
+                    "repeatCell": {
+                        "range": {
+                            "sheetId": sheet_id,
+                            "startRowIndex": 1,
+                            "endRowIndex": row_count,
+                            "startColumnIndex": 0,
+                            "endColumnIndex": column_count,
+                        },
+                        "cell": {
+                            "userEnteredFormat": {
+                                "horizontalAlignment": "CENTER",
+                            }
+                        },
+                        "fields": "userEnteredFormat.horizontalAlignment",
+                    }
+                },
+                {
+                    "addConditionalFormatRule": {
+                        "rule": {
+                            "ranges": [{
+                                "sheetId": sheet_id,
+                                "startRowIndex": 1,
+                                "endRowIndex": row_count,
+                                "startColumnIndex": day_start_column,
+                                "endColumnIndex": day_end_column,
+                            }],
+                            "booleanRule": {
+                                "condition": {
+                                    "type": "TEXT_EQ",
+                                    "values": [{"userEnteredValue": "P"}],
+                                },
+                                "format": {
+                                    "backgroundColor": {
+                                        "red": 231 / 255,
+                                        "green": 240 / 255,
+                                        "blue": 229 / 255,
+                                    },
+                                    "textFormat": {
+                                        "foregroundColor": {
+                                            "red": 53 / 255,
+                                            "green": 102 / 255,
+                                            "blue": 74 / 255,
+                                        },
+                                        "bold": True,
+                                    },
+                                },
+                            },
+                        },
+                        "index": 0,
+                    }
+                },
+                {
+                    "addConditionalFormatRule": {
+                        "rule": {
+                            "ranges": [{
+                                "sheetId": sheet_id,
+                                "startRowIndex": 1,
+                                "endRowIndex": row_count,
+                                "startColumnIndex": day_start_column,
+                                "endColumnIndex": day_end_column,
+                            }],
+                            "booleanRule": {
+                                "condition": {
+                                    "type": "TEXT_EQ",
+                                    "values": [{"userEnteredValue": "A"}],
+                                },
+                                "format": {
+                                    "backgroundColor": {
+                                        "red": 1,
+                                        "green": 242 / 255,
+                                        "blue": 242 / 255,
+                                    },
+                                    "textFormat": {
+                                        "foregroundColor": {
+                                            "red": 156 / 255,
+                                            "green": 52 / 255,
+                                            "blue": 52 / 255,
+                                        },
+                                        "bold": True,
+                                    },
+                                },
+                            },
+                        },
+                        "index": 1,
+                    }
+                },
+                {
+                    "updateSheetProperties": {
+                        "properties": {
+                            "sheetId": sheet_id,
+                            "gridProperties": {
+                                "frozenRowCount": 1,
+                            },
+                        },
+                        "fields": "gridProperties.frozenRowCount",
+                    }
+                },
+            ]
+            service.spreadsheets().batchUpdate(
+                spreadsheetId=spreadsheet_id,
+                body={"requests": requests},
+            ).execute()
     except HttpError as error:
         raise GoogleSheetsSyncError(
             f"Google Sheets rejected the monthly attendance update: {error}"

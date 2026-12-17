@@ -1488,7 +1488,11 @@ def recognize_voice():
     if student.year != session["teacher_grade"]:
         return jsonify({"recognized": False, "message": "Voice does not match a student in the selected grade."}), 403
 
-    success, message = AttendanceManager.mark_attendance(student.roll_number, identifier="roll")
+    success, message = AttendanceManager.mark_attendance(
+        student.roll_number,
+        identifier="roll",
+        verification_method="Voice Recognition",
+    )
     return jsonify({
         "recognized": True,
         "student": {
@@ -1581,9 +1585,6 @@ def mark_attendance_api():
     if not roll_number and not student_name:
         return jsonify({"success": False, "message": "roll_number or name is required."}), 400
 
-    if not voice_data:
-        return jsonify({"success": False, "message": "Voice sample is required for verification."}), 400
-
     teacher_grade = session.get("teacher_grade")
     if roll_number:
         student = Student.query.filter_by(roll_number=roll_number).first()
@@ -1593,34 +1594,69 @@ def mark_attendance_api():
                 "message": "Student does not belong to the selected grade."
             }), 403
 
+    # A confirmed face match is sufficient attendance even if voice recording
+    # is unavailable or does not match. Roll/name is the face identity.
+    if roll_number and not voice_data:
+        success, message = AttendanceManager.mark_attendance(
+            roll_number,
+            identifier="roll",
+            verification_method="Face Recognition",
+        )
+        return jsonify({
+            "success": success,
+            "message": message,
+            "verification_method": "Face Recognition",
+        }), 200 if success else 400
+
+    if student_name and not voice_data:
+        student = Student.query.filter_by(name=student_name).first()
+        if not student or student.year != teacher_grade:
+            return jsonify({
+                "success": False,
+                "message": "Student does not belong to the selected grade."
+            }), 403
+        success, message = AttendanceManager.mark_attendance(
+            student.roll_number,
+            identifier="roll",
+            verification_method="Face Recognition",
+        )
+        return jsonify({
+            "success": success,
+            "message": message,
+            "verification_method": "Face Recognition",
+        }), 200 if success else 400
+
     try:
         header, encoded = voice_data.split(",", 1)
         voice_bytes = base64.b64decode(encoded)
     except Exception:
         return jsonify({"success": False, "message": "Invalid voice data."}), 400
 
-    if len(voice_bytes) < 1000:
-        return jsonify({"success": False, "message": "Voice sample too short."}), 400
-
-    # If roll_number provided we expected face recognition already matched the student.
-    # Verify the provided voice sample belongs to the same roll before marking attendance.
+    # If roll_number was provided by face recognition, a missing or mismatched
+    # voice sample must not cancel an otherwise valid face match.
     score = None
     if roll_number:
-        matched_roll, score = match_voice(
-            voice_bytes,
-            eligible_rolls={str(roll_number)},
-            threshold=config.VOICE_FACE_MATCH_THRESHOLD,
+        voice_verified = False
+        if len(voice_bytes) >= 1000:
+            matched_roll, score = match_voice(
+                voice_bytes,
+                eligible_rolls={str(roll_number)},
+                threshold=config.VOICE_FACE_MATCH_THRESHOLD,
+            )
+            voice_verified = matched_roll == str(roll_number)
+
+        success, message = AttendanceManager.mark_attendance(
+            roll_number,
+            identifier="roll",
+            verification_method="Face + Voice" if voice_verified else "Face Recognition",
         )
-        if not matched_roll:
-            return jsonify({"success": False, "message": "Voice did not match any registered student."}), 400
-
-        if matched_roll != str(roll_number):
-            return jsonify({
-                "success": False,
-                "message": "Voice does not match the detected face. Attendance rejected."
-            }), 400
-
-        success, message = AttendanceManager.mark_attendance(roll_number, identifier="roll")
+        status_code = 200 if success else 400
+        resp = {
+            "success": success,
+            "message": message,
+            "voice_verified": voice_verified,
+            "verification_method": "Face + Voice" if voice_verified else "Face Recognition",
+        }
     else:
         # When only name is provided, perform voice match and then mark attendance by name
         matched_roll, score = match_voice(voice_bytes)
@@ -1636,10 +1672,19 @@ def mark_attendance_api():
                 "message": "Voice does not match a student in the selected grade."
             }), 403
 
-        success, message = AttendanceManager.mark_attendance(student.roll_number, identifier="roll")
+        success, message = AttendanceManager.mark_attendance(
+            student.roll_number,
+            identifier="roll",
+            verification_method="Voice Recognition",
+        )
+        status_code = 200 if success else 400
+        resp = {
+            "success": success,
+            "message": message,
+            "voice_verified": True,
+            "verification_method": "Voice Recognition",
+        }
 
-    status_code = 200 if success else 400
-    resp = {"success": success, "message": message}
     if score is not None:
         resp["score"] = score
     return jsonify(resp), status_code

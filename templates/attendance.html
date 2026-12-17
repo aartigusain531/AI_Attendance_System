@@ -274,6 +274,7 @@
         let attendanceInProgress = false;
         let recognizedStudent = null;
         let activeAudioStream = null;
+        const recentlyMarkedRolls = new Set();
 
         function stopActiveAudioStream() {
             if (activeAudioStream) {
@@ -414,6 +415,26 @@
             recognitionInterval = setInterval(tryAutoRecognize, 3000);
         }
 
+        function resumeContinuousRecognition(message, rollNumber) {
+            if (rollNumber) {
+                recentlyMarkedRolls.add(String(rollNumber));
+            }
+            attendanceInProgress = false;
+            recognizedStudent = null;
+            currentlyRecognizing = false;
+            stopActiveAudioStream();
+            statusEl.textContent = message + " Looking for the next student...";
+
+            if (recognitionInterval) {
+                clearInterval(recognitionInterval);
+            }
+            setTimeout(() => {
+                if (video.srcObject) {
+                    startRecognition();
+                }
+            }, 2500);
+        }
+
         function stopCamera(){
             try{
                 if (video && video.srcObject){
@@ -458,6 +479,11 @@
                 const data = await response.json();
 
                 if (data.recognized && data.student) {
+                    if (recentlyMarkedRolls.has(String(data.student.roll_number))) {
+                        statusEl.textContent = `✅ ${data.student.name}'s attendance is already marked. Waiting for another student...`;
+                        currentlyRecognizing = false;
+                        return;
+                    }
                     recognizedStudent = data.student;
                     clearInterval(recognitionInterval);
                     statusEl.textContent = `✅ Recognized ${data.student.name}. Recording voice for attendance...`;
@@ -531,8 +557,37 @@
                 console.error("Voice recording failed:", err);
                 stopActiveAudioStream();
                 statusEl.textContent = `⚠️ ${getMicErrorMessage(err)}`;
-                retryButton.style.display = "inline-block";
+                await submitFaceFallback();
                 attendanceInProgress = false;
+            }
+        }
+
+        async function submitFaceFallback() {
+            statusEl.textContent = "📤 Recording voice unavailable. Marking attendance by face...";
+            try {
+                const response = await fetch("/api/mark_attendance", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        roll_number: recognizedStudent.roll_number
+                    })
+                });
+                const result = await response.json();
+                if (result.success) {
+                    statusEl.textContent = `✅ Attendance marked for ${recognizedStudent.name} by face recognition.`;
+                    retryButton.style.display = "none";
+                    resumeContinuousRecognition(statusEl.textContent, recognizedStudent.roll_number);
+                } else {
+                    statusEl.textContent = `⚠️ ${result.message}`;
+                    retryButton.style.display = "inline-block";
+                    if (String(result.message).includes("already marked")) {
+                        resumeContinuousRecognition(statusEl.textContent, recognizedStudent.roll_number);
+                    }
+                }
+            } catch (err) {
+                console.error("Face fallback failed:", err);
+                statusEl.textContent = "⚠️ Face fallback submission error.";
+                retryButton.style.display = "inline-block";
             }
         }
 
@@ -613,6 +668,7 @@
                 if (result.recognized) {
                     const pct = result.score? (Number(result.score)*100).toFixed(1) + '%':'?';
                     statusEl.textContent = `✅ Voice matched ${result.student.name}. Similarity: ${pct}. ${result.message || "Attendance recorded."}`;
+                    resumeContinuousRecognition(statusEl.textContent, result.student.roll_number);
                 } else {
                     statusEl.textContent = `⚠️ ${result.message || "Voice not recognized."}`;
                     retryButton.style.display = "inline-block";
@@ -654,10 +710,18 @@
 
                 if (result.success) {
                     const pct = result.score? (Number(result.score)*100).toFixed(1) + '%':'?';
-                    statusEl.textContent = `✅ Attendance marked for ${recognizedStudent.name}. Voice match: ${pct}`;
+                    if (result.voice_verified) {
+                        statusEl.textContent = `✅ Attendance marked for ${recognizedStudent.name}. Voice match: ${pct}`;
+                    } else {
+                        statusEl.textContent = `✅ Attendance marked for ${recognizedStudent.name} by face recognition. Voice did not match.`;
+                    }
+                    resumeContinuousRecognition(statusEl.textContent, recognizedStudent.roll_number);
                 } else {
                     statusEl.textContent = `⚠️ ${result.message}`;
                     retryButton.style.display = "inline-block";
+                    if (String(result.message).includes("already marked")) {
+                        resumeContinuousRecognition(statusEl.textContent, recognizedStudent.roll_number);
+                    }
                 }
             } catch (err) {
                 console.error("Attendance submit failed:", err);
@@ -680,6 +744,7 @@
                 const js = await res.json();
                 if (js.success){
                     statusEl.textContent = `✅ Attendance forced for ${roll}.`;
+                    resumeContinuousRecognition(statusEl.textContent, roll);
                 } else {
                     statusEl.textContent = `⚠️ ${js.message || 'Unable to force attendance'}`;
                 }
