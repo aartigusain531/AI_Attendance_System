@@ -7,7 +7,7 @@
 
 <title>AI Attendance System</title>
 
-<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-1') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='cream-green-3') }}">
 
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
@@ -109,7 +109,7 @@
         </div>
         <div id="chatbotMessages" class="chatbot-messages" aria-live="polite">
             <div class="message bot-message">
-                Hi! I’m your AI Attendance System assistant. I can explain how to use the app and help troubleshoot setup, login, student registration, camera or voice verification, attendance, and reports. What can I help with?
+                Hi! I’m your AI Attendance System assistant. Ask me about app features and workflows, setup, accounts and permissions, attendance, integrations, or troubleshooting. Live student details require an account authorized for the requested grade. What can I help with?
             </div>
         </div>
         <div class="chatbot-suggestions" aria-label="Suggested questions">
@@ -117,13 +117,14 @@
             <button type="button" data-question="My camera is not working">Camera not working</button>
             <button type="button" data-question="How do teachers access a grade?">Teacher grade access</button>
             <button type="button" data-question="What information does this system store?">What data is stored?</button>
+            <button type="button" data-question="How many students are present in class 5 today?">Present count by class</button>
         </div>
         <form id="chatbotForm" class="chatbot-form">
             <input
                 id="chatbotInput"
                 type="text"
                 maxlength="300"
-                placeholder="Ask about attendance, login, or a problem..."
+                placeholder="Ask anything about this app..."
                 aria-label="Ask the system assistant"
                 autocomplete="off"
                 required

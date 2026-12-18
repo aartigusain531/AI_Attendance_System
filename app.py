@@ -48,7 +48,11 @@ from integrations.google_sheets import (
     enqueue_existing_attendance,
     start_attendance_sync_scheduler,
 )
-from assistant.attendance_assistant import answer_attendance_question
+from assistant.attendance_assistant import (
+    answer_attendance_question,
+    is_live_attendance_question,
+    parse_requested_grade,
+)
 from assistant.system_assistant import answer_system_question
 
 # ==========================================
@@ -806,12 +810,7 @@ def system_assistant_api():
     if len(question) > 300:
         return jsonify({"success": False, "message": "Please keep your question under 300 characters."}), 400
 
-    live_data_terms = (
-        "who is present", "who is absent", "list students", "student list",
-        "attendance history", "attendance records", "how many students",
-        "is present", "is absent", "roll number",
-    )
-    if any(term in question.casefold() for term in live_data_terms):
+    if is_live_attendance_question(question):
         is_admin = (
             session.get("admin_logged_in")
             and session.get("admin_username") == "admin"
@@ -821,7 +820,14 @@ def system_assistant_api():
             if session.get("teacher_logged_in")
             else None
         )
-        grade = session.get("teacher_grade")
+        requested_grade, grade = parse_requested_grade(question)
+        if requested_grade and grade is None:
+            return jsonify({
+                "success": True,
+                "message": "Please specify a valid grade: LKG, UKG, or 1st through 12th.",
+            })
+        if not requested_grade:
+            grade = session.get("teacher_grade")
         has_grade_access = (
             grade in TEACHER_GRADES
             and (
