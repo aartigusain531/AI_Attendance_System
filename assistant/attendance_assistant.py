@@ -10,57 +10,6 @@ _NON_NAME_TOKENS = {
     "student", "students", "status", "today", "total", "who", "yesterday",
 }
 
-_LIVE_ATTENDANCE_TERMS = (
-    "who is present", "who is absent", "list students", "student list",
-    "attendance history", "attendance records", "how many students",
-    "is present", "is absent", "roll number",
-)
-
-
-def is_live_attendance_question(question: str) -> bool:
-    normalized = question.casefold()
-    if any(term in normalized for term in _LIVE_ATTENDANCE_TERMS):
-        return True
-    has_status = re.search(r"\b(present|absent)\b", normalized)
-    asks_about_roster = re.search(
-        r"\b(student|students|learner|class|grade|today|yesterday|who|many|count|number)\b",
-        normalized,
-    )
-    return bool(has_status and asks_about_roster)
-
-
-def parse_requested_grade(question: str) -> tuple[bool, str | None]:
-    normalized = question.casefold()
-    grade_pattern = r"lkg|ukg|\d{1,2}(?:st|nd|rd|th)?"
-    match = re.search(
-        rf"\b(?:class|grade)\s*(?P<grade>{grade_pattern})\b", normalized
-    )
-    if not match:
-        match = re.search(
-            rf"\b(?P<grade>{grade_pattern})\s+(?:class|grade)\b", normalized
-        )
-    if not match:
-        match = re.search(r"\b(?P<grade>lkg|ukg)\b", normalized)
-    if not match:
-        return False, None
-
-    requested = match.group("grade")
-    if requested in {"lkg", "ukg"}:
-        return True, requested.upper()
-
-    number_match = re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)?", requested)
-    if not number_match:
-        return True, None
-
-    number = int(number_match.group(1))
-    if not 1 <= number <= 12:
-        return True, None
-
-    suffix = "th"
-    if number % 100 not in {11, 12, 13}:
-        suffix = {1: "st", 2: "nd", 3: "rd"}.get(number % 10, "th")
-    return True, f"{number}{suffix}"
-
 
 def answer_attendance_question(question, grade):
     students = Student.query.filter_by(year=grade).order_by(Student.roll_number).all()
@@ -130,19 +79,6 @@ def answer_attendance_question(question, grade):
             )
         ]
 
-    normalized_question = question.casefold()
-    wanted_status = (
-        "Absent" if "absent" in normalized_question
-        else "Present" if "present" in normalized_question
-        else None
-    )
-    count_requested = bool(
-        re.search(r"\b(how many|number|count|total)\b", normalized_question)
-    )
-    status_count_requested = bool(wanted_status and count_requested)
-    if status_count_requested:
-        matched_students = []
-
     if len(matched_students) > 1:
         names = ", ".join(
             f"{student.name} ({student.roll_number})"
@@ -194,22 +130,12 @@ def answer_attendance_question(question, grade):
             f"Grade {grade} has {len(students)} student(s) and "
             f"{total_records} attendance record(s) in total."
         )
-    elif status_count_requested:
-        matching = [
-            student for student in students
-            if attendance_status(student)[0].casefold() == wanted_status.casefold()
-        ]
-        verb = "is" if len(matching) == 1 else "are"
-        noun = "student" if len(matching) == 1 else "students"
-        message = (
-            f"{len(matching)} {noun} {verb} marked {wanted_status} "
-            f"in grade {grade} on {target_date}."
-        )
     elif any(term in question.casefold() for term in ("how many", "total", "count")) and any(
         term in question.casefold() for term in ("student", "learner", "registered")
     ):
         message = f"There are {len(students)} students registered in grade {grade}."
-    elif wanted_status:
+    elif "absent" in question.casefold() or "present" in question.casefold():
+        wanted_status = "Absent" if "absent" in question.casefold() else "Present"
         matching = [
             student for student in students
             if attendance_status(student)[0].casefold() == wanted_status.casefold()
@@ -238,9 +164,8 @@ def answer_attendance_question(question, grade):
         message = (
             f"I can answer questions about grade {grade} using the current project records. "
             "Try “Is a student present today?”, “Who is absent?”, "
-            "“How many students are present?”, “How many students are registered?”, "
-            "“List students”, or ask for a student's attendance history. For "
-            "another date, include it as YYYY-MM-DD."
+            "“How many students are registered?”, “List students”, or ask for a "
+            "student's attendance history. For another date, include it as YYYY-MM-DD."
         )
 
     return message

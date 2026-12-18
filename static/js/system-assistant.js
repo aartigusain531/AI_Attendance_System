@@ -76,7 +76,7 @@ if (chatbotForm) {
     chatbotReset.addEventListener("click", () => {
         chatbotMessages.replaceChildren();
         addChatMessage(
-            "Hi! I’m your AI Attendance System assistant. Ask about app features, setup, permissions, attendance, or troubleshooting. For live attendance counts, sign in and ask about an authorized class, such as “How many students are present in class 5 today?”",
+            "Hi! I’m your AI Attendance System assistant. I can explain how to use the app and help troubleshoot setup, login, student registration, camera or voice verification, attendance, and reports. What can I help with?",
             "bot"
         );
         chatbotInput.value = "";

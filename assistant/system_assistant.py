@@ -69,13 +69,6 @@ _ANSWERS = (
         "created by the admin from Manage Teachers.",
     ),
     (
-        ("permission", "permissions", "authorized", "access control", "who can"),
-        "Admins can manage teacher accounts and select grades. Teachers can "
-        "access only grades assigned to them. Live student and attendance details "
-        "are available only after signing in with access to the selected grade. "
-        "Camera and microphone access are requested separately by your browser.",
-    ),
-    (
         ("grade", "class", "change grade"),
         "The available grades are LKG, UKG, and 1st through 12th. Admins can "
         "select a grade; teachers can select only grades assigned to their "
@@ -99,27 +92,6 @@ _ANSWERS = (
         "Teachers can upload single or multiple student photos from their "
         "dashboard; student-specific records are available only after signing "
         "in with access to that grade.",
-    ),
-    (
-        ("otp", "one-time password", "email verification"),
-        "The app can send and verify one-time passwords by email. If an OTP is "
-        "not delivered, check the SMTP settings in the project's .env file and "
-        "confirm that the configured mail server is reachable.",
-    ),
-    (
-        ("google sheets", "spreadsheet", "sheets sync", "sheets integration"),
-        "Attendance is saved to the local database first, then eligible records "
-        "are queued for Google Sheets synchronization. The background worker "
-        "retries after temporary sync failures, and the local database remains "
-        "the source of truth. See README.md and .env.example for setup details.",
-    ),
-    (
-        ("api", "endpoint", "developer", "backend"),
-        "The app is a Flask backend with pages for login, dashboards, student "
-        "registration, attendance, and the attendance calendar. Its APIs handle "
-        "OTP verification, face and voice recognition, attendance marking, photo "
-        "attendance, and assistant questions. See the API Endpoints section in "
-        "README.md for the route list.",
     ),
     (
         ("database", "data", "privacy", "stored", "save", "where"),
@@ -160,10 +132,9 @@ def answer_system_question(question):
             return answer
 
     return (
-        "I can answer questions about the app's features and workflows, setup "
-        "and configuration, accounts and permissions, grades, student "
-        "registration, camera and voice verification, attendance and reports, "
-        "Google Sheets, OTP email, APIs, privacy, and troubleshooting. Ask about "
-        "a feature or describe the page and exact error. Live student details "
-        "remain available only to an account authorized for the selected grade."
+        "I can help with setup, login and grade access, student registration, "
+        "face or voice verification, attendance, reports, privacy, and "
+        "troubleshooting. Ask a question about one of these, or describe the "
+        "page you are on and the exact error. For live student attendance, sign "
+        "in with an account authorized for the selected grade."
     )
