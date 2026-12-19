@@ -34,6 +34,11 @@ def test_monthly_table_marks_weekdays_and_calculates_totals():
             date=date(2026, 3, 10),
             status="Present",
         ),
+        SimpleNamespace(
+            student_id=1,
+            date=date(2026, 3, 5),
+            status="Leave",
+        ),
     ]
 
     values = build_monthly_attendance_values(
@@ -49,14 +54,15 @@ def test_monthly_table_marks_weekdays_and_calculates_totals():
         "Student Name",
         *(str(day) for day in range(1, 32)),
         "Total day Present",
+        "Total day Leave",
         "Total day Absent",
     ]
     first_student = values[1]
-    assert first_student[2:12] == ["", "", "", "P", "A", "A", "", "", "A", "P"]
-    assert first_student[-2:] == [2, 3]
+    assert first_student[2:12] == ["", "", "", "P", "L", "A", "", "", "A", "P"]
+    assert first_student[-3:] == [2, 1, 2]
     second_student = values[2]
     assert second_student[2:12] == ["", "", "", "", "", "", "", "", "A", ""]
-    assert second_student[-2:] == [0, 1]
+    assert second_student[-3:] == [0, 0, 1]
 
 
 def test_month_headers_follow_month_length():
@@ -65,6 +71,7 @@ def test_month_headers_follow_month_length():
         "Student Name",
         *(str(day) for day in range(1, 29)),
         "Total day Present",
+        "Total day Leave",
         "Total day Absent",
     ]
 
@@ -84,7 +91,7 @@ def test_month_sheet_is_created_and_table_replaces_previous_cells():
         1,
         headers,
     )
-    values = [headers, [1, "Student", *("" for _ in range(31)), 0, 0]]
+    values = [headers, [1, "Student", *("" for _ in range(31)), 0, 0, 0]]
     _write_monthly_values(service, "spreadsheet-id", title, values)
 
     service.spreadsheets().batchUpdate.assert_called_once()
@@ -107,7 +114,10 @@ def test_month_table_formats_header_present_and_absent_cells():
         "sheets": [{"properties": {"sheetId": 7, "title": "January 2000"}}],
     }
     headers = _monthly_headers(2000, 1)
-    values = [headers, [1, "Student", "P", "A", *("" for _ in range(27)), 1, 1]]
+    values = [
+        headers,
+        [1, "Student", "P", "A", *("" for _ in range(27)), 1, 0, 1],
+    ]
 
     _write_monthly_values(service, "spreadsheet-id", "January 2000", values)
 
@@ -130,6 +140,40 @@ def test_month_table_formats_header_present_and_absent_cells():
         for request in requests
         if "addConditionalFormatRule" in request
     ]
-    assert len(conditional_rules) == 2
+    assert len(conditional_rules) == 3
     assert conditional_rules[0]["booleanRule"]["condition"]["values"][0]["userEnteredValue"] == "P"
     assert conditional_rules[1]["booleanRule"]["condition"]["values"][0]["userEnteredValue"] == "A"
+    assert conditional_rules[2]["booleanRule"]["condition"]["values"][0]["userEnteredValue"] == "L"
+
+
+def test_month_table_counts_explicit_weekend_absence():
+    student = SimpleNamespace(
+        id=1,
+        name="Student One",
+        registered_on=datetime(2026, 3, 1),
+    )
+    attendances = [
+        SimpleNamespace(
+            student_id=1,
+            date=date(2026, 3, 7),
+            status="Absent",
+        ),
+        SimpleNamespace(
+            student_id=1,
+            date=date(2026, 3, 8),
+            status="Leave",
+        ),
+    ]
+
+    values = build_monthly_attendance_values(
+        [student],
+        attendances,
+        2026,
+        3,
+        today=date(2026, 3, 10),
+    )
+
+    row = values[1]
+    assert row[2 + 6] == "A"
+    assert row[2 + 7] == "L"
+    assert row[-3:] == [0, 1, 7]

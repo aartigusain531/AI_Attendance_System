@@ -29,23 +29,47 @@ class AttendanceManager:
             date=today
         ).first()
 
-        if existing:
+        updated_manual_status = False
+        if existing and (existing.status or "Present").casefold() == "present":
             return False, "Attendance already marked today."
 
-        attendance = Attendance(
-            student_id=student.id,
-            date=today,
-            time=datetime.now().time(),
-            status="Present",
-            verification_method=verification_method
-        )
+        if existing:
+            if (existing.status or "").casefold() not in {"absent", "leave"}:
+                return False, "Attendance already marked today."
+            existing.status = "Present"
+            existing.time = datetime.now().time()
+            existing.verification_method = verification_method
+            attendance = existing
+            updated_manual_status = True
+        else:
+            attendance = Attendance(
+                student_id=student.id,
+                date=today,
+                time=datetime.now().time(),
+                status="Present",
+                verification_method=verification_method
+            )
+            db.session.add(attendance)
 
-        db.session.add(attendance)
         db.session.flush()
-        db.session.add(AttendanceSheetSync(attendance_id=attendance.id))
+        sync_entry = AttendanceSheetSync.query.filter_by(
+            attendance_id=attendance.id
+        ).first()
+        if sync_entry:
+            sync_entry.synced_at = None
+        else:
+            db.session.add(AttendanceSheetSync(attendance_id=attendance.id))
         db.session.commit()
 
-        return True, f"Attendance marked for {student.name}; Google Sheets sync is queued."
+        update_message = (
+            " The manual status was updated."
+            if updated_manual_status
+            else ""
+        )
+        return True, (
+            f"Attendance marked for {student.name}.{update_message} "
+            "Google Sheets sync is queued."
+        )
 
     @staticmethod
     def get_today_attendance():

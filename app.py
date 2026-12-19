@@ -6,6 +6,7 @@ from functools import wraps
 from werkzeug.security import check_password_hash, generate_password_hash
 import io
 import random
+import re
 import smtplib
 from email.message import EmailMessage
 import os
@@ -19,6 +20,7 @@ from scipy.io import wavfile
 from scipy.fftpack import dct
 import json
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 try:
     import imageio_ffmpeg
@@ -37,6 +39,7 @@ from models.database import (
     db,
     Student,
     Attendance,
+    AttendanceSheetSync,
     Admin,
     Teacher,
     init_database
@@ -48,8 +51,17 @@ from integrations.google_sheets import (
     enqueue_existing_attendance,
     start_attendance_sync_scheduler,
 )
-from assistant.attendance_assistant import answer_attendance_question
-from assistant.system_assistant import answer_system_question
+from assistant.attendance_assistant import (
+    answer_attendance_question,
+    is_attendance_chart_question,
+    is_live_attendance_question,
+    monthly_attendance_chart_data,
+)
+from assistant.system_assistant import (
+    answer_system_question,
+    is_teacher_count_question,
+    is_teacher_list_question,
+)
 
 # ==========================================
 # Create Flask App
@@ -399,6 +411,24 @@ TEACHER_GRADES = [
     "LKG", "UKG", "1st", "2nd", "3rd", "4th", "5th", "6th",
     "7th", "8th", "9th", "10th", "11th", "12th"
 ]
+
+
+def _requested_grade(question):
+    match = re.search(
+        r"\b(?:grade|class)\s+(?P<grade>LKG|UKG|\d{1,2}(?:st|nd|rd|th)?)\b",
+        question,
+        re.IGNORECASE,
+    )
+    if not match:
+        return None, False
+
+    requested = match.group("grade").casefold()
+    for grade in TEACHER_GRADES:
+        if requested == grade.casefold() or (
+            requested.isdigit() and grade[:-2] == requested
+        ):
+            return grade, True
+    return None, True
 
 
 @app.route("/")
@@ -806,12 +836,38 @@ def system_assistant_api():
     if len(question) > 300:
         return jsonify({"success": False, "message": "Please keep your question under 300 characters."}), 400
 
-    live_data_terms = (
-        "who is present", "who is absent", "list students", "student list",
-        "attendance history", "attendance records", "how many students",
-        "is present", "is absent", "roll number",
-    )
-    if any(term in question.casefold() for term in live_data_terms):
+    teacher_count_question = is_teacher_count_question(question)
+    if teacher_count_question or is_teacher_list_question(question):
+        is_admin = (
+            session.get("admin_logged_in")
+            and session.get("admin_username") == "admin"
+        )
+        if not is_admin:
+            return jsonify({
+                "success": True,
+                "message": "Teacher account information is available to administrators only. Please sign in as an admin to view it.",
+            })
+
+        if teacher_count_question:
+            teacher_count = Teacher.query.count()
+            if teacher_count == 1:
+                message = "There is 1 teacher account."
+            else:
+                message = f"There are {teacher_count} teacher accounts."
+        else:
+            teachers = Teacher.query.order_by(Teacher.username).all()
+            if not teachers:
+                message = "There are no teacher accounts configured."
+            else:
+                teacher_details = [
+                    f"{teacher.username} (Grades: "
+                    f"{', '.join(teacher.assigned_grades or []) or 'none assigned'})"
+                    for teacher in teachers
+                ]
+                message = "Teacher accounts:\n" + "\n".join(teacher_details)
+        return jsonify({"success": True, "message": message})
+
+    if is_live_attendance_question(question):
         is_admin = (
             session.get("admin_logged_in")
             and session.get("admin_username") == "admin"
@@ -821,7 +877,13 @@ def system_assistant_api():
             if session.get("teacher_logged_in")
             else None
         )
-        grade = session.get("teacher_grade")
+        requested_grade, grade_was_requested = _requested_grade(question)
+        if grade_was_requested and requested_grade is None:
+            return jsonify({
+                "success": False,
+                "message": "Please specify a valid grade from LKG, UKG, or 1st through 12th.",
+            }), 400
+        grade = requested_grade or session.get("teacher_grade")
         has_grade_access = (
             grade in TEACHER_GRADES
             and (
@@ -830,6 +892,21 @@ def system_assistant_api():
             )
         )
         if has_grade_access:
+            if is_attendance_chart_question(question):
+                chart_data = monthly_attendance_chart_data(grade)
+                message = (
+                    f"Present, leave, and absent counts for each student in grade {grade} "
+                    f"for {chart_data['period']}. Absences count completed "
+                    "weekdays with no Present or Leave mark, matching the monthly "
+                    "Google Sheets report."
+                )
+                if not chart_data["students"]:
+                    message = f"There are no students registered in grade {grade}."
+                return jsonify({
+                    "success": True,
+                    "message": message,
+                    "attendance_chart": chart_data,
+                })
             try:
                 message = answer_attendance_question(question, grade)
             except ValueError as error:
@@ -1406,7 +1483,7 @@ def attendance_api():
             "roll": student.roll_number,
             "department": student.department,
             "date": str(item.date),
-            "time": str(item.time),
+            "time": str(item.time) if item.time else None,
             "status": item.status
         })
 
@@ -1439,9 +1516,9 @@ def attendance_for_date():
                 "name": s.name,
                 "roll": s.roll_number,
                 "department": s.department,
-                "present": True,
-                "time": str(att.time),
-                "status": att.status
+                "present": (att.status or "Present").casefold() == "present",
+                "time": str(att.time) if att.time else None,
+                "status": att.status or "Present"
             })
         else:
             results.append({
@@ -1572,6 +1649,100 @@ def mark_attendance_override():
     success, message = AttendanceManager.mark_attendance(student.roll_number, identifier="roll")
     status_code = 200 if success else 400
     return jsonify({"success": success, "message": message}), status_code
+
+
+@app.route("/api/teacher/attendance-status", methods=["POST"])
+@grade_access_required
+def teacher_mark_attendance_status():
+    if not session.get("teacher_logged_in"):
+        return jsonify({
+            "success": False,
+            "message": "Only signed-in teachers can manually mark Absent or Leave.",
+        }), 403
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"success": False, "message": "Please send a JSON object."}), 400
+
+    roll_number = data.get("roll_number")
+    requested_status = data.get("status")
+    if not isinstance(roll_number, str) or not roll_number.strip():
+        return jsonify({"success": False, "message": "A student roll number is required."}), 400
+    if not isinstance(requested_status, str):
+        return jsonify({"success": False, "message": "Choose Absent or Leave."}), 400
+
+    status_by_key = {"absent": "Absent", "leave": "Leave"}
+    status = status_by_key.get(requested_status.strip().casefold())
+    if status is None:
+        return jsonify({"success": False, "message": "Teachers may manually mark only Absent or Leave."}), 400
+
+    date_text = data.get("date")
+    if "date" in data and date_text not in (None, ""):
+        if not isinstance(date_text, str):
+            return jsonify({"success": False, "message": "Use a valid date in YYYY-MM-DD format."}), 400
+        try:
+            target_date = datetime.strptime(date_text, "%Y-%m-%d").date()
+        except (TypeError, ValueError):
+            return jsonify({"success": False, "message": "Use a valid date in YYYY-MM-DD format."}), 400
+    else:
+        target_date = datetime.now().date()
+    today = datetime.now().date()
+    if target_date > today:
+        return jsonify({"success": False, "message": "Attendance cannot be marked for a future date."}), 400
+
+    student = Student.query.filter_by(
+        roll_number=roll_number.strip(),
+        year=session["teacher_grade"],
+    ).first()
+    if not student:
+        return jsonify({"success": False, "message": "Student not found in your assigned grade."}), 404
+
+    attendance = Attendance.query.filter_by(
+        student_id=student.id,
+        date=target_date,
+    ).first()
+    if attendance and (attendance.status or "Present").casefold() == "present":
+        return jsonify({
+            "success": False,
+            "message": "This student is already marked Present; manual status cannot replace it.",
+        }), 409
+
+    if attendance:
+        attendance.status = status
+        attendance.time = None
+        attendance.verification_method = "Teacher Manual"
+    else:
+        attendance = Attendance(
+            student_id=student.id,
+            date=target_date,
+            time=None,
+            status=status,
+            verification_method="Teacher Manual",
+        )
+        db.session.add(attendance)
+
+    try:
+        db.session.flush()
+        sync_entry = AttendanceSheetSync.query.filter_by(
+            attendance_id=attendance.id
+        ).first()
+        if sync_entry:
+            sync_entry.synced_at = None
+        else:
+            db.session.add(AttendanceSheetSync(attendance_id=attendance.id))
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Unable to save teacher attendance status.")
+        return jsonify({
+            "success": False,
+            "message": "Unable to save attendance right now. Please try again.",
+        }), 500
+
+    return jsonify({
+        "success": True,
+        "message": f"{student.name} marked {status} on {target_date}.",
+    })
 
 
 @app.route("/api/mark_attendance", methods=["POST"])

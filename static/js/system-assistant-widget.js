@@ -1,3 +1,56 @@
+window.renderAssistantAttendanceCharts = function (messages, chartData) {
+    if (!Array.isArray(chartData?.students) || chartData.students.length === 0) return;
+
+    const charts = document.createElement("div");
+    charts.className = "assistant-attendance-charts";
+    charts.setAttribute("aria-label", `Attendance charts for ${chartData.period}`);
+
+    chartData.students.forEach(student => {
+        const present = Math.max(0, Math.trunc(Number(student.present) || 0));
+        const leave = Math.max(0, Math.trunc(Number(student.leave) || 0));
+        const absent = Math.max(0, Math.trunc(Number(student.absent) || 0));
+        const total = present + leave + absent;
+        const presentPercent = total ? (present / total) * 100 : 0;
+        const leaveEndPercent = total
+            ? presentPercent + (leave / total) * 100
+            : presentPercent;
+        const card = document.createElement("article");
+        card.className = "assistant-attendance-chart-card";
+
+        const pie = document.createElement("div");
+        pie.className = "assistant-attendance-pie";
+        pie.setAttribute("role", "img");
+        pie.setAttribute(
+            "aria-label",
+            `${student.name}, ${present} present, ${leave} on leave, ${absent} absent`,
+        );
+        pie.style.background = total
+            ? `conic-gradient(#287a4b 0 ${presentPercent}%, #d69e2e ${presentPercent}% ${leaveEndPercent}%, #c94747 ${leaveEndPercent}% 100%)`
+            : "#e5e9e3";
+
+        const details = document.createElement("div");
+        const name = document.createElement("h3");
+        name.textContent = `${student.name} (${student.roll_number})`;
+        const legend = document.createElement("p");
+        legend.className = "assistant-attendance-legend";
+        legend.textContent = `Present: ${present} · Leave: ${leave} · Absent: ${absent}`;
+        details.append(name, legend);
+
+        if (!total) {
+            const note = document.createElement("p");
+            note.className = "assistant-attendance-no-records";
+            note.textContent = "No completed attendance days yet.";
+            details.appendChild(note);
+        }
+
+        card.append(pie, details);
+        charts.appendChild(card);
+    });
+
+    messages.appendChild(charts);
+    messages.scrollTop = messages.scrollHeight;
+};
+
 (() => {
     const widget = document.getElementById("assistantWidget");
     const toggle = document.getElementById("assistantWidgetToggle");
@@ -74,6 +127,9 @@
                 addMessage(result.message || "I couldn't answer that. Please try again.", "bot");
             } else {
                 addMessage(result.message, "bot");
+                if (result.attendance_chart) {
+                    window.renderAssistantAttendanceCharts(messages, result.attendance_chart);
+                }
             }
         } catch (error) {
             console.error("System assistant request failed:", error);

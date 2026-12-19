@@ -80,6 +80,7 @@ def _monthly_headers(year, month):
         "Student Name",
         *(str(day) for day in range(1, month_days + 1)),
         "Total day Present",
+        "Total day Leave",
         "Total day Absent",
     ]
 
@@ -91,11 +92,18 @@ def build_monthly_attendance_values(students, attendances, year, month, today=No
     month_end = date(year, month, calendar.monthrange(year, month)[1])
     headers = _monthly_headers(year, month)
     present_dates = {}
+    leave_dates = {}
+    absent_dates = {}
     for record in attendances:
         if (record.date.year, record.date.month) != (year, month):
             continue
-        if (record.status or "").casefold() == "present":
+        status = (record.status or "Present").casefold()
+        if status == "present":
             present_dates.setdefault(record.student_id, set()).add(record.date)
+        elif status == "leave":
+            leave_dates.setdefault(record.student_id, set()).add(record.date)
+        elif status == "absent":
+            absent_dates.setdefault(record.student_id, set()).add(record.date)
 
     last_absence_day = min(month_end, today - timedelta(days=1))
     values = [headers]
@@ -107,20 +115,30 @@ def build_monthly_attendance_values(students, attendances, year, month, today=No
         )
         active_start = max(month_start, registration_date)
         student_present_dates = present_dates.get(student.id, set())
+        student_leave_dates = leave_dates.get(student.id, set())
+        student_absent_dates = absent_dates.get(student.id, set())
         day_cells = []
         present_count = 0
+        leave_count = 0
         absent_count = 0
         for day in range(1, month_end.day + 1):
             current_date = date(year, month, day)
             is_workday = current_date.weekday() < 5
             is_present = current_date in student_present_dates
+            is_leave = current_date in student_leave_dates
             if is_present and active_start <= current_date <= today:
                 present_count += 1
+            if is_leave and active_start <= current_date <= today:
+                leave_count += 1
 
             if current_date < active_start or current_date > today:
                 day_cells.append("")
             elif is_present:
                 day_cells.append("P")
+            elif is_leave:
+                day_cells.append("L")
+            elif current_date in student_absent_dates:
+                day_cells.append("A")
             elif not is_workday:
                 day_cells.append("")
             elif current_date == today:
@@ -128,10 +146,16 @@ def build_monthly_attendance_values(students, attendances, year, month, today=No
             else:
                 day_cells.append("A")
 
-            if (
+            is_explicit_absence = current_date in student_absent_dates
+            is_inferred_absence = (
                 is_workday
-                and active_start <= current_date <= last_absence_day
+                and current_date <= last_absence_day
                 and current_date not in student_present_dates
+                and current_date not in student_leave_dates
+            )
+            if (
+                active_start <= current_date <= today
+                and (is_explicit_absence or is_inferred_absence)
             ):
                 absent_count += 1
 
@@ -140,6 +164,7 @@ def build_monthly_attendance_values(students, attendances, year, month, today=No
             student.name,
             *day_cells,
             present_count,
+            leave_count,
             absent_count,
         ])
     return values
@@ -234,7 +259,7 @@ def _write_monthly_values(service, spreadsheet_id, title, values):
             column_count = len(values[0]) if values else 0
             row_count = len(values)
             day_start_column = 2
-            day_end_column = max(day_start_column, column_count - 2)
+            day_end_column = max(day_start_column, column_count - 3)
             requests = [
                 {
                     "repeatCell": {
@@ -351,6 +376,41 @@ def _write_monthly_values(service, spreadsheet_id, title, values):
                             },
                         },
                         "index": 1,
+                    }
+                },
+                {
+                    "addConditionalFormatRule": {
+                        "rule": {
+                            "ranges": [{
+                                "sheetId": sheet_id,
+                                "startRowIndex": 1,
+                                "endRowIndex": row_count,
+                                "startColumnIndex": day_start_column,
+                                "endColumnIndex": day_end_column,
+                            }],
+                            "booleanRule": {
+                                "condition": {
+                                    "type": "TEXT_EQ",
+                                    "values": [{"userEnteredValue": "L"}],
+                                },
+                                "format": {
+                                    "backgroundColor": {
+                                        "red": 1,
+                                        "green": 245 / 255,
+                                        "blue": 204 / 255,
+                                    },
+                                    "textFormat": {
+                                        "foregroundColor": {
+                                            "red": 133 / 255,
+                                            "green": 77 / 255,
+                                            "blue": 14 / 255,
+                                        },
+                                        "bold": True,
+                                    },
+                                },
+                            },
+                        },
+                        "index": 2,
                     }
                 },
                 {

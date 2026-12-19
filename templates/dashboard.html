@@ -3,7 +3,7 @@
 <head>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-5') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-6') }}">
 
     <style>
 
@@ -185,8 +185,9 @@ async function loadTodayAttendance(){
         const js = await res.json();
         if(res.status !== 200){ document.getElementById('todayCounts').innerText = 'Unable to load'; return }
         const present = js.data.filter(s=>s.present);
-        const absent = js.data.length - present.length;
-        document.getElementById('todayCounts').innerText = `Present: ${present.length} — Absent: ${absent}`;
+        const leave = js.data.filter(s=>s.status === 'Leave').length;
+        const absent = js.data.filter(s=>s.status === 'Absent').length;
+        document.getElementById('todayCounts').innerText = `Present: ${present.length} — Leave: ${leave} — Absent: ${absent}`;
         document.getElementById('presentList').innerText = present.slice(0,10).map(s=>s.name+' ('+s.roll+')').join(', ') || 'No one yet';
     }catch(e){ console.error(e); document.getElementById('todayCounts').innerText = 'Error'; }
 }
@@ -235,7 +236,10 @@ async function deleteStudent(roll, year, button) {
 
     <table id="calendarResults" style="margin-top:12px">
         <thead>
-            <tr><th>Roll</th><th>Name</th><th>Department</th><th>Status</th><th>Time</th></tr>
+            <tr>
+                <th>Roll</th><th>Name</th><th>Department</th><th>Status</th><th>Time</th>
+                {% if session.get('teacher_logged_in') %}<th>Teacher action</th>{% endif %}
+            </tr>
         </thead>
         <tbody></tbody>
     </table>
@@ -249,6 +253,29 @@ const tbody = document.querySelector('#calendarResults tbody');
 
 function formatTime(t){return t? t : '-'}
 
+async function saveManualAttendanceStatus(roll, status, dateStr, button) {
+    button.disabled = true;
+    try {
+        const response = await fetch('/api/teacher/attendance-status', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({roll_number: roll, status, date: dateStr})
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+            info.textContent = result.message || 'Unable to save attendance status.';
+            return;
+        }
+        await loadForDate(dateStr);
+        info.textContent = result.message;
+    } catch (error) {
+        console.error('Unable to save manual attendance status:', error);
+        info.textContent = 'Unable to save attendance status. Please try again.';
+    } finally {
+        button.disabled = false;
+    }
+}
+
 async function loadForDate(dateStr){
     info.textContent = 'Loading...';
     tbody.innerHTML = '';
@@ -260,7 +287,48 @@ async function loadForDate(dateStr){
         info.textContent = 'Attendance for ' + js.date;
         js.data.forEach(s =>{
             const tr = document.createElement('tr');
-            tr.innerHTML = `<td>${s.roll}</td><td>${s.name}</td><td>${s.department}</td><td style="color:${s.present? '#10b981':'#ef4444'}">${s.present? 'Present':'Absent'}</td><td>${formatTime(s.time)}</td>`;
+            [s.roll, s.name, s.department].forEach(value => {
+                const cell = document.createElement('td');
+                cell.textContent = value || '';
+                tr.appendChild(cell);
+            });
+            const statusCell = document.createElement('td');
+            statusCell.textContent = s.status;
+            statusCell.style.color = s.status === 'Present'
+                ? '#10b981'
+                : s.status === 'Leave' ? '#fbbf24' : '#ef4444';
+            tr.appendChild(statusCell);
+            const timeCell = document.createElement('td');
+            timeCell.textContent = formatTime(s.time);
+            tr.appendChild(timeCell);
+            {% if session.get('teacher_logged_in') %}
+            const actionCell = document.createElement('td');
+            if (s.status === 'Present') {
+                actionCell.textContent = 'Present via face/voice';
+            } else {
+                const statusSelect = document.createElement('select');
+                ['Absent', 'Leave'].forEach(status => {
+                    const option = document.createElement('option');
+                    option.value = status;
+                    option.textContent = status;
+                    statusSelect.appendChild(option);
+                });
+                statusSelect.value = s.status === 'Leave' ? 'Leave' : 'Absent';
+                const saveButton = document.createElement('button');
+                saveButton.type = 'button';
+                saveButton.textContent = 'Save';
+                saveButton.addEventListener('click', () => {
+                    saveManualAttendanceStatus(
+                        s.roll,
+                        statusSelect.value,
+                        js.date,
+                        saveButton,
+                    );
+                });
+                actionCell.append(statusSelect, saveButton);
+            }
+            tr.appendChild(actionCell);
+            {% endif %}
             tbody.appendChild(tr);
         });
     }catch(e){
@@ -278,6 +346,7 @@ loadBtn.addEventListener('click', ()=>{
 (function(){
     const today = new Date().toISOString().slice(0,10);
     datePicker.value = today;
+    datePicker.max = today;
     loadForDate(today);
 })();
 </script>

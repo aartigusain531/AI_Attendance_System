@@ -1143,6 +1143,50 @@ body.home-page .chatbot-form button {
     color: #345b3e;
 }
 
+.assistant-attendance-charts {
+    display: grid;
+    width: min(100%, 560px);
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 8px;
+}
+
+.assistant-attendance-chart-card {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 10px;
+    padding: 10px;
+    border: 1px solid #dce4d8;
+    border-radius: 12px;
+    background: #fff;
+    color: #21362a;
+}
+
+.assistant-attendance-chart-card h3 {
+    margin: 0 0 5px;
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+}
+
+.assistant-attendance-pie {
+    width: 64px;
+    height: 64px;
+    flex: 0 0 64px;
+    border-radius: 50%;
+}
+
+.assistant-attendance-legend,
+.assistant-attendance-no-records {
+    margin: 0;
+    font-size: 0.72rem;
+    line-height: 1.4;
+}
+
+.assistant-attendance-no-records {
+    margin-top: 3px;
+    color: #68776a;
+}
+
 #assistantWidget .assistant-widget-form {
     display: flex;
     gap: 8px;
