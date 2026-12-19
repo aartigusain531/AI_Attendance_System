@@ -1,0 +1,55 @@
+<div class="assistant-widget" id="assistantWidget">
+    <button
+        class="assistant-widget-toggle"
+        id="assistantWidgetToggle"
+        type="button"
+        aria-label="Open system assistant"
+        aria-controls="assistantWidgetPanel"
+        aria-expanded="false"
+        title="System assistant"
+    >
+        <span aria-hidden="true">🤖</span>
+    </button>
+
+    {% if request.endpoint != "home" %}
+    <section
+        class="assistant-widget-panel"
+        id="assistantWidgetPanel"
+        role="dialog"
+        aria-labelledby="assistantWidgetTitle"
+        hidden
+    >
+        <header class="assistant-widget-header">
+            <div class="assistant-widget-badge" aria-hidden="true">🤖</div>
+            <div>
+                <h2 id="assistantWidgetTitle">System Assistant</h2>
+                <p>How can I help you?</p>
+            </div>
+            <button
+                class="assistant-widget-close"
+                id="assistantWidgetClose"
+                type="button"
+                aria-label="Close system assistant"
+            >Close</button>
+        </header>
+        <div class="assistant-widget-messages" id="assistantWidgetMessages" role="log" aria-live="polite">
+            <div class="assistant-widget-message assistant-widget-bot-message">
+                I can help with login, student registration, camera or voice verification, attendance, and reports. What can I help with?
+            </div>
+        </div>
+        <form class="assistant-widget-form" id="assistantWidgetForm">
+            <input
+                id="assistantWidgetInput"
+                type="text"
+                maxlength="300"
+                placeholder="Ask a question..."
+                aria-label="Ask the system assistant"
+                autocomplete="off"
+                required
+            >
+            <button type="submit">Send</button>
+        </form>
+    </section>
+    {% endif %}
+</div>
+<script src="{{ url_for('static', filename='js/system-assistant-widget.js', v='1') }}"></script>

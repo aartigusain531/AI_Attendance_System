@@ -7,7 +7,7 @@
 
 <title>AI Attendance System</title>
 
-<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-3') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-5') }}">
 
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
@@ -40,7 +40,7 @@
 
     <div class="left">
 
-        <p class="hero-eyebrow">Intelligent attendance, made simple</p>
+        <p class="hero-eyebrow"><span class="hero-bot-icon" aria-hidden="true">🤖</span>Intelligent attendance, made simple</p>
 
         <h1>
 
@@ -185,6 +185,7 @@
 
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 <script src="{{ url_for('static', filename='js/system-assistant.js') }}"></script>
+{% include "_assistant_widget.html" %}
 
 </body>
 </html>

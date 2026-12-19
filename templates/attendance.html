@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Auto Attendance</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-3') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-5') }}">
     <script src="{{ url_for('static', filename='js/media-permissions.js') }}"></script>
     <style>
         body {
@@ -805,5 +805,6 @@
         window.onload = enableDevices;
     </script>
     {% endif %}
+{% include "_assistant_widget.html" %}
 </body>
 </html>

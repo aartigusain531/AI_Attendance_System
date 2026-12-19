@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>Attendance Calendar</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-3') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-5') }}">
 <style>
 .container{width:90%;max-width:1000px;margin:40px auto}
 .card{background:rgba(255,255,255,.04);padding:20px;border-radius:12px}
@@ -79,5 +79,6 @@ loadBtn.addEventListener('click', ()=>{
     loadForDate(today);
 })();
 </script>
+{% include "_assistant_widget.html" %}
 </body>
 </html>

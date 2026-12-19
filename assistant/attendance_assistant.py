@@ -1,8 +1,37 @@
-
+import calendar
 import re
 from datetime import datetime, timedelta
 
 from models.database import Attendance, Student
+
+_MONTH_NUMBERS = {}
+for _month_number in range(1, 13):
+    _MONTH_NUMBERS[calendar.month_name[_month_number].casefold()] = _month_number
+    _MONTH_NUMBERS[calendar.month_abbr[_month_number].casefold()] = _month_number
+
+_MONTH_PATTERN = "|".join(
+    sorted((re.escape(month) for month in _MONTH_NUMBERS), key=len, reverse=True)
+)
+_QUESTION_DATE_PATTERNS = (
+    (re.compile(r"\b\d{4}-\d{2}-\d{2}\b"), "iso"),
+    (
+        re.compile(
+            rf"\b(?P<day>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?"
+            rf"(?P<month>{_MONTH_PATTERN})(?:,?\s+(?P<year>\d{{4}}))?\b",
+            re.IGNORECASE,
+        ),
+        "natural",
+    ),
+    (
+        re.compile(
+            rf"\b(?P<month>{_MONTH_PATTERN})\s+"
+            rf"(?P<day>\d{{1,2}})(?:st|nd|rd|th)?"
+            rf"(?:,?\s+(?P<year>\d{{4}}))?\b",
+            re.IGNORECASE,
+        ),
+        "natural",
+    ),
+)
 
 _NON_NAME_TOKENS = {
     "all", "absent", "attendance", "class", "count", "grade", "history",
@@ -11,21 +40,43 @@ _NON_NAME_TOKENS = {
 }
 
 
+def _question_date(question, today):
+    for pattern, date_format in _QUESTION_DATE_PATTERNS:
+        match = pattern.search(question)
+        if not match:
+            continue
+
+        try:
+            if date_format == "iso":
+                target_date = datetime.strptime(match.group(), "%Y-%m-%d").date()
+            else:
+                target_date = datetime(
+                    int(match.group("year") or today.year),
+                    _MONTH_NUMBERS[match.group("month").casefold()],
+                    int(match.group("day")),
+                ).date()
+        except ValueError as error:
+            raise ValueError(
+                "Please use a valid date, such as 16 December 2026 or 2026-12-16."
+            ) from error
+
+        return target_date, match
+
+    if re.search(r"\byesterday\b", question, re.IGNORECASE):
+        return today - timedelta(days=1), None
+    return today, None
+
+
 def answer_attendance_question(question, grade):
     students = Student.query.filter_by(year=grade).order_by(Student.roll_number).all()
     today = datetime.utcnow().date()
-    date_match = re.search(r"\b\d{4}-\d{2}-\d{2}\b", question)
-    name_search_question = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", "", question)
+    target_date, date_match = _question_date(question, today)
+    name_search_question = (
+        question[:date_match.start()] + " " + question[date_match.end():]
+        if date_match
+        else question
+    )
     question_tokens = re.findall(r"[a-z0-9]+", name_search_question.casefold())
-    if date_match:
-        try:
-            target_date = datetime.strptime(date_match.group(), "%Y-%m-%d").date()
-        except ValueError as error:
-            raise ValueError("Please use a valid date in YYYY-MM-DD format.") from error
-    elif re.search(r"\byesterday\b", question, re.IGNORECASE):
-        target_date = today - timedelta(days=1)
-    else:
-        target_date = today
 
     student_ids = [student.id for student in students]
     date_attendance = {}
