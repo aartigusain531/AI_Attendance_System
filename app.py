@@ -1,3 +1,20 @@
+import os
+import sys
+from pathlib import Path
+
+# Use the project virtual environment when app.py is launched directly.
+# This prevents the system Python 3.14 (or any interpreter without Flask)
+# from starting the application with missing dependencies.
+if __name__ == "__main__":
+    project_root = Path(__file__).resolve().parent
+    venv_python = (
+        project_root / ".venv" / "Scripts" / "python.exe"
+        if os.name == "nt"
+        else project_root / ".venv" / "bin" / "python"
+    )
+    if venv_python.is_file() and Path(sys.executable).resolve() != venv_python.resolve():
+        os.execv(str(venv_python), [str(venv_python), str(Path(__file__).resolve()), *sys.argv[1:]])
+
 import base64
 import binascii
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify, send_from_directory, session

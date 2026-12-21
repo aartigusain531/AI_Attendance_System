@@ -10,6 +10,17 @@ import subprocess
 import time
 from pathlib import Path
 
+# Prefer the project virtual environment for direct launcher commands.
+if __name__ == "__main__":
+    project_root = Path(__file__).resolve().parent
+    venv_python = (
+        project_root / ".venv" / "Scripts" / "python.exe"
+        if os.name == "nt"
+        else project_root / ".venv" / "bin" / "python"
+    )
+    if venv_python.is_file() and Path(sys.executable).resolve() != venv_python.resolve():
+        os.execv(str(venv_python), [str(venv_python), str(Path(__file__).resolve()), *sys.argv[1:]])
+
 import config
 
 # Ensure we're in the right directory

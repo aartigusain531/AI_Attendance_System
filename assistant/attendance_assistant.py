@@ -188,10 +188,9 @@ def get_general_answer(question):
     # Help
     if question in {"help", "what can you do", "help me"}:
         return (
-            "I can help with app setup, login and grade access, student "
-            "registration, camera and voice verification, attendance, reports, "
-            "privacy, and troubleshooting. Ask a specific question or tell me "
-            "the page and error you are seeing."
+            "I can help with student details, attendance, "
+            "grades, attendance history, and school records. "
+            "Ask me a specific question."
         )
 
     return None
