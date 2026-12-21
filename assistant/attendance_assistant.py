@@ -2,9 +2,8 @@ import calendar
 import re
 from datetime import date, datetime, timedelta
 
-<<<<<<< HEAD
 from integrations.google_sheets import build_monthly_attendance_values
-from models.database import Attendance, Student
+from models.database import Attendance, Student, student_roll_number_key
 from sqlalchemy import func
 
 _MONTH_NUMBERS = {}
@@ -35,10 +34,6 @@ _QUESTION_DATE_PATTERNS = (
         "natural",
     ),
 )
-=======
-from models.database import Attendance, Student, student_roll_number_key
->>>>>>> 03d3aeb4 (asfg)
-
 _NON_NAME_TOKENS = {
     "all", "absent", "attendance", "class", "count", "grade", "history",
     "is", "least", "leave", "list", "lowest", "many", "present", "record", "records",
@@ -118,12 +113,22 @@ def is_least_attendance_question(question):
 
 
 def is_all_attendance_details_question(question):
-    return re.search(
+    if is_least_attendance_question(question):
+        return False
+
+    asks_all_details = re.search(
         r"\b(?:all|full|complete)\s+(?:attendance|attendence)\s+"
         r"(?:details?|records?|history)\b",
         question,
         re.IGNORECASE,
-    ) is not None
+    )
+    asks_grade_details = re.search(
+        r"\b(?:attendance|attendence)\s+(?:details?|records?|history)\s+"
+        r"(?:of|for|in)\s+(?:all\s+)?(?:grades?|class(?:es)?)\b",
+        question,
+        re.IGNORECASE,
+    )
+    return asks_all_details is not None or asks_grade_details is not None
 
 
 def is_attendance_chart_question(question):
@@ -137,7 +142,20 @@ def is_attendance_chart_question(question):
     )
 
 
-def monthly_attendance_chart_data(grade, today=None):
+def is_all_grades_attendance_question(question):
+    question_text = question.casefold()
+    asks_all_grades = re.search(
+        r"\ball\s+(?:grades?|class(?:es)?)\b",
+        question_text,
+    )
+    asks_attendance = re.search(
+        r"\b(attendance|student|present|absent|leave)\b",
+        question_text,
+    )
+    return bool(asks_all_grades and asks_attendance)
+
+
+def monthly_attendance_chart_data(grade=None, today=None):
     today = today or date.today()
     month_start = date(today.year, today.month, 1)
     month_end = date(
@@ -145,10 +163,10 @@ def monthly_attendance_chart_data(grade, today=None):
         today.month,
         calendar.monthrange(today.year, today.month)[1],
     )
-    students = Student.query.filter_by(year=grade).order_by(
-        Student.name,
-        Student.roll_number,
-    ).all()
+    student_query = Student.query
+    if grade is not None:
+        student_query = student_query.filter_by(year=grade)
+    students = student_query.order_by(Student.name, Student.roll_number).all()
     student_ids = [student.id for student in students]
     attendances = (
         Attendance.query.filter(
@@ -168,10 +186,12 @@ def monthly_attendance_chart_data(grade, today=None):
     )
     return {
         "period": today.strftime("%B %Y"),
+        "grade": grade,
         "students": [
             {
                 "name": student.name,
                 "roll_number": student.roll_number,
+                "grade": student.year,
                 "present": row[-3],
                 "leave": row[-2],
                 "absent": row[-1],
@@ -187,31 +207,37 @@ def is_live_attendance_question(question):
         is_all_attendance_details_question(question)
         or is_least_attendance_question(question)
         or is_attendance_chart_question(question)
+        or is_all_grades_attendance_question(question)
         or any(term in question_text for term in _LIVE_ATTENDANCE_TERMS)
     )
 
 
-<<<<<<< HEAD
-def answer_attendance_question(question, grade):
-    students = Student.query.filter_by(year=grade).order_by(Student.roll_number).all()
-    today = datetime.utcnow().date()
-    least_attendance_requested = is_least_attendance_question(question)
-    all_attendance_details_requested = is_all_attendance_details_question(question)
-    target_date, date_match = _question_date(question, today)
-    name_search_question = (
-        question[:date_match.start()] + " " + question[date_match.end():]
-        if date_match
-        else question
+def parse_requested_grade(question: str) -> tuple[bool, str | None]:
+    match = re.search(
+        r"\b(?:(?:grade|class)\s+|in\s+)"
+        r"(LKG|UKG|\d{1,2}(?:st|nd|rd|th)?)\b",
+        question,
+        re.IGNORECASE,
     )
-    name_search_question = re.sub(
-        r"\b(?:(?:from|of)\s+)?(?:grade|class)\s+"
-        r"(?:LKG|UKG|\d{1,2}(?:st|nd|rd|th)?)\b",
-        " ",
-        name_search_question,
-        flags=re.IGNORECASE,
+    if not match:
+        return False, None
+
+    raw_grade = match.group(1).casefold()
+    if raw_grade in {"lkg", "ukg"}:
+        return True, raw_grade.upper()
+
+    number_match = re.match(r"\d+", raw_grade)
+    grade_number = int(number_match.group())
+    if not 1 <= grade_number <= 12:
+        return True, None
+
+    suffix = (
+        "th" if 10 <= grade_number % 100 <= 20 else
+        {1: "st", 2: "nd", 3: "rd"}.get(grade_number % 10, "th")
     )
-    question_tokens = re.findall(r"[a-z0-9]+", name_search_question.casefold())
-=======
+    return True, f"{grade_number}{suffix}"
+
+
 def parse_requested_date(question: str) -> date | None:
     for pattern, date_format in _REQUESTED_DATE_PATTERNS:
         match = pattern.search(question)
@@ -259,17 +285,44 @@ def answer_attendance_question(question, grade: str | None):
     grade_scope = f"grade {grade}" if grade else "all grades"
     today = datetime.utcnow().date()
     target_date = parse_requested_date(question)
+    if target_date is None:
+        target_date, _ = _question_date(question, today)
     name_search_question = _NATURAL_DATE_PATTERN.sub(
         " ",
         re.sub(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}/\d{4}\b", " ", question),
     )
+    name_search_question = re.sub(
+        r"\b(?:(?:from|of)\s+)?(?:grade|class)\s+"
+        r"(?:LKG|UKG|\d{1,2}(?:st|nd|rd|th)?)\b",
+        " ",
+        name_search_question,
+        flags=re.IGNORECASE,
+    )
     question_tokens = re.findall(r"[a-z0-9]+", name_search_question.casefold())
     requested_roll_numbers = parse_requested_roll_numbers(name_search_question)
-    if target_date is None and re.search(r"\byesterday\b", question, re.IGNORECASE):
-        target_date = today - timedelta(days=1)
-    elif target_date is None:
-        target_date = today
->>>>>>> 03d3aeb4 (asfg)
+    least_attendance_requested = is_least_attendance_question(question)
+    all_attendance_details_requested = is_all_attendance_details_question(question)
+    normalized_question = question.casefold()
+    asks_present = bool(re.search(r"\bpresent\b", normalized_question))
+    asks_absent = bool(re.search(r"\babsent\b", normalized_question))
+    asks_both_statuses = asks_present and asks_absent
+    wanted_status = next(
+        (
+            status for term, status in (
+                ("leave", "Leave"),
+                ("absent", "Absent"),
+                ("present", "Present"),
+            )
+            if re.search(rf"\b{term}\b", normalized_question)
+        ),
+        None,
+    )
+    count_requested = bool(
+        re.search(r"\b(how many|number|count|total)\b", normalized_question)
+    )
+    status_count_requested = bool(
+        wanted_status and count_requested and not asks_both_statuses
+    )
 
     student_ids = [student.id for student in students]
     date_attendance = {}
@@ -329,9 +382,11 @@ def answer_attendance_question(question, grade: str | None):
             )
         ]
 
-<<<<<<< HEAD
+    if status_count_requested:
+        matched_students = []
+
     if all_attendance_details_requested and not students:
-        message = f"There are no students registered in grade {grade}."
+        message = f"There are no students registered in {grade_scope}."
     elif all_attendance_details_requested:
         all_records = (
             Attendance.query.filter(Attendance.student_id.in_(student_ids))
@@ -345,7 +400,8 @@ def answer_attendance_question(question, grade: str | None):
         students_by_id = {student.id: student for student in students}
         record_lines = [
             f"{students_by_id[record.student_id].name} "
-            f"({students_by_id[record.student_id].roll_number}) — "
+            f"({students_by_id[record.student_id].roll_number})"
+            f"{f', grade {students_by_id[record.student_id].year}' if grade is None else ''} — "
             f"{record.date} at {record.time or 'time not recorded'} — "
             f"{record.status or 'Present'}"
             for record in all_records
@@ -356,7 +412,7 @@ def answer_attendance_question(question, grade: str | None):
             if student.id not in students_with_records
         ]
         message = (
-            f"All-time attendance details for grade {grade} "
+            f"All-time attendance details for {grade_scope} "
             f"({len(all_records)} record(s)):\n"
             + ("\n".join(record_lines) if record_lines else "No attendance records.")
         )
@@ -366,7 +422,7 @@ def answer_attendance_question(question, grade: str | None):
                 for student in students_without_records
             )
     elif least_attendance_requested and not students:
-        message = f"There are no students registered in grade {grade}."
+        message = f"There are no students registered in {grade_scope}."
     elif least_attendance_requested:
         record_counts = dict(
             Attendance.query.with_entities(
@@ -384,34 +440,17 @@ def answer_attendance_question(question, grade: str | None):
         ]
         attendance_unit = "entry" if lowest_count == 1 else "entries"
         message = (
-            f"Lowest recorded attendance in grade {grade}: {lowest_count} "
+            f"Lowest recorded attendance in {grade_scope}: {lowest_count} "
             f"all-time attendance {attendance_unit}.\nStudent(s):\n"
             + "\n".join(
-                f"{student.name} ({student.roll_number}) — {lowest_count} record(s)"
+                f"{student.name} ({student.roll_number})"
+                f"{f', grade {student.year}' if grade is None else ''} — {lowest_count} record(s)"
                 for student in least_attended[:50]
             )
         )
         if len(least_attended) > 50:
             message += f"\n…and {len(least_attended) - 50} more."
-=======
-    normalized_question = question.casefold()
-    asks_present = bool(re.search(r"\bpresent\b", normalized_question))
-    asks_absent = bool(re.search(r"\babsent\b", normalized_question))
-    asks_both_statuses = asks_present and asks_absent
-    wanted_status = (
-        None if asks_both_statuses
-        else "Absent" if asks_absent
-        else "Present" if asks_present
-        else None
-    )
-    count_requested = bool(
-        re.search(r"\b(how many|number|count|total)\b", normalized_question)
-    )
-    status_count_requested = bool(wanted_status and count_requested)
-    if status_count_requested:
-        matched_students = []
-
-    if requested_roll_numbers:
+    elif requested_roll_numbers:
         requested_roll_keys = {
             str(int(roll)) for roll in requested_roll_numbers
         }
@@ -449,7 +488,6 @@ def answer_attendance_question(question, grade: str | None):
                 "\nRoll number(s) not found: "
                 + ", ".join(dict.fromkeys(missing_roll_numbers))
             )
->>>>>>> 03d3aeb4 (asfg)
     elif len(matched_students) > 1:
         names = ", ".join(
             f"{student.name} ({student.roll_number})"
@@ -501,23 +539,6 @@ def answer_attendance_question(question, grade: str | None):
             f"There are {len(students)} student(s) in {grade_scope} and "
             f"{total_records} attendance record(s) in total."
         )
-<<<<<<< HEAD
-    elif any(term in question.casefold() for term in ("how many", "total", "count")) and any(
-        term in question.casefold() for term in ("student", "learner", "registered")
-    ):
-        message = f"There are {len(students)} students registered in grade {grade}."
-    elif any(
-        term in question.casefold()
-        for term in ("absent", "present", "leave")
-    ):
-        question_text = question.casefold()
-        if "leave" in question_text:
-            wanted_status = "Leave"
-        elif "absent" in question_text:
-            wanted_status = "Absent"
-        else:
-            wanted_status = "Present"
-=======
     elif status_count_requested:
         matching = [
             student for student in students
@@ -560,7 +581,6 @@ def answer_attendance_question(question, grade: str | None):
     ):
         message = f"There are {len(students)} students registered in {grade_scope}."
     elif wanted_status:
->>>>>>> 03d3aeb4 (asfg)
         matching = [
             student for student in students
             if attendance_status(student)[0].casefold() == wanted_status.casefold()

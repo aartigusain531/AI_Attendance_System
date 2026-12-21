@@ -6,6 +6,7 @@ from flask import Flask
 from assistant.attendance_assistant import (
     answer_attendance_question,
     is_attendance_chart_question,
+    is_all_grades_attendance_question,
     is_all_attendance_details_question,
     is_least_attendance_question,
     is_live_attendance_question,
@@ -101,10 +102,25 @@ def test_all_attendance_details_include_every_record_and_no_record_students(atte
         "all attendance detail",
         "all attendence details",
         "complete attendance history",
+        "attendance record of grade 11",
+        "attendance records for class 5",
     ],
 )
 def test_all_attendance_detail_questions_are_recognized(question):
     assert is_all_attendance_details_question(question)
+
+
+def test_grade_attendance_record_request_returns_full_history(attendance_app):
+    with attendance_app.app_context():
+        answer = answer_attendance_question(
+            "attendance record of grade 11",
+            "11th",
+        )
+
+    assert "All-time attendance details for grade 11th (2 record(s))" in answer
+    assert "High Count (01)" in answer
+    assert "2026-12-15" in answer
+    assert "2026-12-16" in answer
 
 
 @pytest.mark.parametrize(
@@ -117,6 +133,18 @@ def test_all_attendance_detail_questions_are_recognized(question):
     ],
 )
 def test_live_attendance_questions_are_recognized(question):
+    assert is_live_attendance_question(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Give attendance information for all grades",
+        "Show students present across all classes",
+    ],
+)
+def test_all_grade_attendance_questions_are_recognized(question):
+    assert is_all_grades_attendance_question(question)
     assert is_live_attendance_question(question)
 
 
@@ -149,6 +177,9 @@ def test_monthly_attendance_chart_data_matches_google_sheets_counts(attendance_a
             "11th",
             today=date(2026, 12, 16),
         )
+        all_grade_chart_data = monthly_attendance_chart_data(
+            today=date(2026, 12, 16),
+        )
 
     students_by_roll = {
         student["roll_number"]: student
@@ -161,6 +192,12 @@ def test_monthly_attendance_chart_data_matches_google_sheets_counts(attendance_a
     assert students_by_roll["02"]["leave"] == 1
     assert students_by_roll["02"]["absent"] == 11
     assert "04" not in students_by_roll
+    all_grade_students = {
+        student["roll_number"]: student
+        for student in all_grade_chart_data["students"]
+    }
+    assert all_grade_chart_data["grade"] is None
+    assert all_grade_students["04"]["grade"] == "10th"
 
 
 def test_pie_chart_requests_are_recognized_as_attendance_questions():

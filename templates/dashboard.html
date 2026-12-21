@@ -3,7 +3,7 @@
 <head>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-6') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-7') }}">
 
     <style>
 
@@ -98,13 +98,14 @@
     <div style="flex:1;min-width:220px;">
         <strong style="color:#22d3ee;">Ready to take attendance?</strong>
         {% if session.get('teacher_logged_in') %}
-        <p style="color:#cbd5e1;margin:8px 0 0;">Upload one or more student photos to recognize students and record attendance for {{ teacher_grade }}.</p>
+        <p style="color:#cbd5e1;margin:8px 0 0;">Use the camera and microphone to recognize students and record attendance for {{ teacher_grade }}.</p>
         {% else %}
         <p style="color:#cbd5e1;margin:8px 0 0;">Use the camera and microphone to recognize students and record attendance for {{ teacher_grade }}.</p>
         {% endif %}
     </div>
     {% if session.get('teacher_logged_in') %}
-    <a href="{{ url_for('attendance_page') }}" style="align-self:center;padding:12px 18px;border-radius:8px;background:#22d3ee;color:#0f172a;font-weight:700;text-decoration:none;">Upload Student Photos</a>
+    <a href="{{ url_for('attendance_page') }}" style="align-self:center;padding:12px 18px;border-radius:8px;background:#22d3ee;color:#0f172a;font-weight:700;text-decoration:none;">Start Attendance (Camera + Microphone)</a>
+    <a href="{{ url_for('attendance_page', mode='photos') }}" style="align-self:center;padding:12px 18px;border-radius:8px;background:#cbd5e1;color:#0f172a;font-weight:700;text-decoration:none;">Upload Student Photos</a>
     {% else %}
     <a href="{{ url_for('attendance_page') }}" style="align-self:center;padding:12px 18px;border-radius:8px;background:#22d3ee;color:#0f172a;font-weight:700;text-decoration:none;">Start Attendance (Camera + Microphone)</a>
     {% endif %}
@@ -248,17 +249,25 @@ async function deleteStudent(roll, year, button) {
 
 <div class="calendar-section">
     <h2>Attendance Calendar</h2>
-    <p>Select a date to view which students were present or absent.</p>
+    <p>Select a date to view attendance. Absent is inferred when there is no Present or Leave record.</p>
+    {% if session.get('admin_logged_in') %}
+    <p role="note">Teachers and admins may manually mark Leave. Absent is inferred automatically.</p>
+    {% endif %}
     <input type="date" id="datePicker" />
     <button id="loadBtn">Load</button>
     <div id="info" style="margin-top:12px;color:#cbd5e1"></div>
+    {% if session.get('teacher_logged_in') or session.get('admin_logged_in') %}
+    <div style="display:flex;justify-content:flex-end;margin-top:12px;">
+        <button id="uploadLeaveAttendance" type="button" style="padding:10px 16px;border:0;border-radius:8px;background:#22c55e;color:#052e16;font-weight:700;">Upload Attendance</button>
+    </div>
+    {% endif %}
 
     <div class="calendar-table-wrapper">
-    <table id="calendarResults" class="attendance-calendar-table" style="margin-top:12px">
+    <table id="calendarResults" class="attendance-calendar-table{% if session.get('teacher_logged_in') or session.get('admin_logged_in') %} has-leave-actions{% endif %}" style="margin-top:12px">
         <thead>
             <tr>
                 <th>Roll</th><th>Name</th><th>Department</th><th>Status</th><th>Time</th>
-                {% if session.get('teacher_logged_in') %}<th>Teacher action</th>{% endif %}
+                {% if session.get('teacher_logged_in') or session.get('admin_logged_in') %}<th>Leave option</th>{% endif %}
             </tr>
         </thead>
         <tbody></tbody>
@@ -271,29 +280,42 @@ const datePicker = document.getElementById('datePicker');
 const loadBtn = document.getElementById('loadBtn');
 const info = document.getElementById('info');
 const tbody = document.querySelector('#calendarResults tbody');
+const uploadLeaveAttendanceButton = document.getElementById('uploadLeaveAttendance');
 
 function formatTime(t){return t? t : '-'}
 
-async function saveManualAttendanceStatus(roll, status, dateStr, button) {
-    button.disabled = true;
+async function uploadLeaveAttendance() {
+    const rollNumbers = Array.from(
+        tbody.querySelectorAll('.leave-attendance-checkbox:checked')
+    ).map(checkbox => checkbox.value);
+    if (!rollNumbers.length) {
+        info.textContent = 'Select at least one student to mark Leave.';
+        return;
+    }
+
+    uploadLeaveAttendanceButton.disabled = true;
     try {
         const response = await fetch('/api/teacher/attendance-status', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({roll_number: roll, status, date: dateStr})
+            body: JSON.stringify({
+                roll_numbers: rollNumbers,
+                status: 'Leave',
+                date: tbody.dataset.attendanceDate
+            })
         });
         const result = await response.json();
         if (!response.ok || !result.success) {
             info.textContent = result.message || 'Unable to save attendance status.';
             return;
         }
-        await loadForDate(dateStr);
+        await loadForDate(tbody.dataset.attendanceDate);
         info.textContent = result.message;
     } catch (error) {
-        console.error('Unable to save manual attendance status:', error);
+        console.error('Unable to upload Leave attendance:', error);
         info.textContent = 'Unable to save attendance status. Please try again.';
     } finally {
-        button.disabled = false;
+        uploadLeaveAttendanceButton.disabled = false;
     }
 }
 
@@ -306,6 +328,7 @@ async function loadForDate(dateStr){
         const js = await res.json();
         if(res.status !== 200){ info.textContent = js.error || 'Unable to load'; return }
         info.textContent = 'Attendance for ' + js.date;
+        tbody.dataset.attendanceDate = js.date;
         js.data.sort((left, right) =>
             String(left.roll).localeCompare(
                 String(right.roll),
@@ -328,31 +351,21 @@ async function loadForDate(dateStr){
             const timeCell = document.createElement('td');
             timeCell.textContent = formatTime(s.time);
             tr.appendChild(timeCell);
-            {% if session.get('teacher_logged_in') %}
+            {% if session.get('teacher_logged_in') or session.get('admin_logged_in') %}
             const actionCell = document.createElement('td');
             if (s.status === 'Present') {
                 actionCell.textContent = 'Present via face/voice';
+            } else if (s.status === 'Leave') {
+                actionCell.textContent = 'Already on Leave';
             } else {
-                const statusSelect = document.createElement('select');
-                ['Absent', 'Leave'].forEach(status => {
-                    const option = document.createElement('option');
-                    option.value = status;
-                    option.textContent = status;
-                    statusSelect.appendChild(option);
-                });
-                statusSelect.value = s.status === 'Leave' ? 'Leave' : 'Absent';
-                const saveButton = document.createElement('button');
-                saveButton.type = 'button';
-                saveButton.textContent = 'Save';
-                saveButton.addEventListener('click', () => {
-                    saveManualAttendanceStatus(
-                        s.roll,
-                        statusSelect.value,
-                        js.date,
-                        saveButton,
-                    );
-                });
-                actionCell.append(statusSelect, saveButton);
+                const leaveLabel = document.createElement('label');
+                const leaveCheckbox = document.createElement('input');
+                leaveCheckbox.type = 'checkbox';
+                leaveCheckbox.value = s.roll;
+                leaveCheckbox.className = 'leave-attendance-checkbox';
+                leaveCheckbox.setAttribute('aria-label', `Mark ${s.name} as on Leave`);
+                leaveLabel.append(leaveCheckbox, document.createTextNode(' Leave'));
+                actionCell.appendChild(leaveLabel);
             }
             tr.appendChild(actionCell);
             {% endif %}
@@ -368,6 +381,9 @@ loadBtn.addEventListener('click', ()=>{
     const d = datePicker.value;
     loadForDate(d);
 });
+if (uploadLeaveAttendanceButton) {
+    uploadLeaveAttendanceButton.addEventListener('click', uploadLeaveAttendance);
+}
 
 // Load today by default
 (function(){
@@ -378,10 +394,6 @@ loadBtn.addEventListener('click', ()=>{
 })();
 </script>
 
-<<<<<<< HEAD
 {% include "_assistant_widget.html" %}
-=======
-<script src="{{ url_for('static', filename='js/system-assistant.js') }}"></script>
->>>>>>> 03d3aeb4 (asfg)
 </body>
 </html>

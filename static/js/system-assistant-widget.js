@@ -22,7 +22,7 @@ window.renderAssistantAttendanceCharts = function (messages, chartData) {
         pie.setAttribute("role", "img");
         pie.setAttribute(
             "aria-label",
-            `${student.name}, ${present} present, ${leave} on leave, ${absent} absent`,
+            `${student.name}${chartData.grade == null ? `, grade ${student.grade}` : ""}, ${present} present, ${leave} on leave, ${absent} absent`,
         );
         pie.style.background = total
             ? `conic-gradient(#287a4b 0 ${presentPercent}%, #d69e2e ${presentPercent}% ${leaveEndPercent}%, #c94747 ${leaveEndPercent}% 100%)`
@@ -30,7 +30,8 @@ window.renderAssistantAttendanceCharts = function (messages, chartData) {
 
         const details = document.createElement("div");
         const name = document.createElement("h3");
-        name.textContent = `${student.name} (${student.roll_number})`;
+        const gradeLabel = chartData.grade == null ? `, grade ${student.grade}` : "";
+        name.textContent = `${student.name} (${student.roll_number})${gradeLabel}`;
         const legend = document.createElement("p");
         legend.className = "assistant-attendance-legend";
         legend.textContent = `Present: ${present} · Leave: ${leave} · Absent: ${absent}`;

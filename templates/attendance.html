@@ -155,7 +155,7 @@
     </style>
 </head>
 <body class="app-page">
-    {% if session.get('teacher_logged_in') %}
+    {% if session.get('teacher_logged_in') and request.args.get('mode') == 'photos' %}
     <nav>
         <div class="logo">🤖 AI Attendance</div>
         <ul>
@@ -268,8 +268,14 @@
         <ul>
             <li><a href="{{ url_for('home') }}">Home</a></li>
             <li><a href="/dashboard">Dashboard</a></li>
+            {% if session.get('teacher_logged_in') %}
+            <li><a href="{{ url_for('attendance_page', mode='photos') }}">Upload Photos</a></li>
+            {% endif %}
             {% if session.get('admin_logged_in') %}
             <li><a href="/register">Register</a></li>
+            {% endif %}
+            {% if session.get('teacher_logged_in') or session.get('admin_logged_in') %}
+            <li><a href="/logout">Logout</a></li>
             {% endif %}
         </ul>
     </nav>
@@ -805,10 +811,6 @@
         window.onload = enableDevices;
     </script>
     {% endif %}
-<<<<<<< HEAD
 {% include "_assistant_widget.html" %}
-=======
-<script src="{{ url_for('static', filename='js/system-assistant.js') }}"></script>
->>>>>>> 03d3aeb4 (asfg)
 </body>
 </html>

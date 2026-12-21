@@ -2137,6 +2137,41 @@ body.app-page .attendance-calendar-table td:nth-child(5) {
     width: 20%;
 }
 
+body.dashboard-page .attendance-calendar-table.has-leave-actions {
+    min-width: 760px;
+}
+
+body.dashboard-page .attendance-calendar-table.has-leave-actions th:nth-child(1),
+body.dashboard-page .attendance-calendar-table.has-leave-actions td:nth-child(1) {
+    width: 9%;
+}
+
+body.dashboard-page .attendance-calendar-table.has-leave-actions th:nth-child(2),
+body.dashboard-page .attendance-calendar-table.has-leave-actions td:nth-child(2) {
+    width: 23%;
+}
+
+body.dashboard-page .attendance-calendar-table.has-leave-actions th:nth-child(3),
+body.dashboard-page .attendance-calendar-table.has-leave-actions td:nth-child(3) {
+    width: 18%;
+}
+
+body.dashboard-page .attendance-calendar-table.has-leave-actions th:nth-child(4),
+body.dashboard-page .attendance-calendar-table.has-leave-actions td:nth-child(4) {
+    width: 17%;
+}
+
+body.dashboard-page .attendance-calendar-table.has-leave-actions th:nth-child(5),
+body.dashboard-page .attendance-calendar-table.has-leave-actions td:nth-child(5) {
+    width: 14%;
+}
+
+body.dashboard-page .attendance-calendar-table.has-leave-actions th:nth-child(6),
+body.dashboard-page .attendance-calendar-table.has-leave-actions td:nth-child(6) {
+    width: 19%;
+    white-space: nowrap;
+}
+
 body.dashboard-page .dashboard-table-wrapper {
     width: 100%;
     overflow-x: auto;
