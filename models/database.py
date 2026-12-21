@@ -85,6 +85,21 @@ class Attendance(db.Model):
     def __repr__(self):
         return f"<Attendance {self.student_id}>"
 
+
+class AttendanceSheetSync(db.Model):
+    __tablename__ = "attendance_sheet_sync"
+
+    attendance_id = db.Column(
+        db.Integer,
+        db.ForeignKey("attendance.id"),
+        primary_key=True
+    )
+
+    synced_at = db.Column(db.DateTime)
+
+    attendance = db.relationship("Attendance")
+
+
 # ==========================
 # Admin Table
 # ==========================

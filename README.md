@@ -22,9 +22,17 @@ source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 
+# If .env does not exist yet, copy the template and edit it
+cp -n .env.example .env
+
 # Run the application
 python app.py
 ```
+
+The app loads `.env` from the project root automatically. Values already set
+in the shell or hosting environment take precedence. Keep credentials and
+other private values in `.env`; do not commit that file. `.env.example`
+documents the available settings.
 
 Ubuntu 26.04 ships Python 3.14 by default, which is not compatible with this
 project's pinned computer-vision dependencies. If `python3.11` is unavailable,
@@ -72,30 +80,33 @@ hosting platform.
 AI_Attendance_System/
 ├── app.py                 # Main Flask application
 ├── config.py             # Configuration settings
-├── utils.py              # Python utility functions
 ├── requirements.txt      # Python dependencies
 ├── setup.py              # Python package setup
+├── setup_admin.py         # Create the administrator account
 │
 ├── models/
 │   ├── database.py       # SQLAlchemy models
 │   ├── attendance.py     # Attendance management
 │   ├── face.py           # Face recognition
-│   ├── voice.py          # Voice recognition
 │   └── train_face.py     # Face model training
 │
 ├── assistant/
-│   └── attendance_assistant.py # Live database-backed attendance Q&A
+│   ├── attendance_assistant.py # Live database-backed attendance Q&A
+│   └── system_assistant.py     # System help assistant
 │
 ├── templates/            # Flask HTML templates
 │   ├── index.html
 │   ├── login.html
 │   ├── register.html
 │   ├── dashboard.html
-│   └── attendance.html
+│   ├── attendance.html
+│   ├── attendance_calendar.html
+│   ├── manage_teachers.html
+│   └── teacher_grade.html
 │
 ├── static/
 │   ├── css/style.css     # Styling
-│   └── js/app.js         # Client-side logic
+│   └── js/               # Client-side and media-permission logic
 │
 └── dataset/
     ├── faces/            # Face images
@@ -136,6 +147,31 @@ has already identified a student, voice verification compares only with that
 student's recordings and uses `VOICE_FACE_MATCH_THRESHOLD`. Adjust these
 settings only after validating with fresh recordings from enrolled and
 unenrolled speakers; stricter settings may require retries or manual review.
+
+### Google Sheets attendance sync
+
+The app can sync existing and newly marked attendance to a Google Sheet. Create
+a Google Cloud service account, enable the Google Sheets API, and share the
+spreadsheet with the service account's `client_email` with **Editor** access.
+Keep its JSON key outside the repository. The public “Anyone with the link”
+setting does not grant write access. Set `GOOGLE_SHEETS_CREDENTIALS_FILE`,
+`GOOGLE_SHEETS_SPREADSHEET_ID`, and optionally `GOOGLE_SHEETS_GID` in `.env`.
+
+`GOOGLE_SHEETS_GID` selects the initial worksheet tab (`gid` in its URL;
+defaults to `0`). The app creates a separate worksheet for each month, with
+one row per registered student, a column for each date, and present/absent
+totals. Date cells use `P` for present and `A` for absent. Weekdays (Monday
+through Friday) are counted as working days; weekends are not counted, and
+there is currently no holiday calendar. The working-day total is not shown as
+a separate column. The current date remains provisional until the next day
+when calculating absences.
+
+Attendance is first saved locally. A background worker uploads the relevant
+monthly table after queued attendance has been in SQLite for at least 30
+minutes, checking for eligible records every minute. If Google is temporarily
+unavailable, records remain queued and the worker retries on its next check.
+The delay can be changed with `GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS`. Sync
+errors are logged; the local database remains authoritative.
 
 ---
 

@@ -43,6 +43,12 @@ if (chatbotForm) {
                 addChatMessage(result.message || "I couldn't answer that. Please try again.", "bot");
             } else {
                 addChatMessage(result.message, "bot");
+                if (result.attendance_chart) {
+                    window.renderAssistantAttendanceCharts(
+                        chatbotMessages,
+                        result.attendance_chart,
+                    );
+                }
             }
         } catch (error) {
             console.error("System assistant request failed:", error);

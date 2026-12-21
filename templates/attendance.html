@@ -4,12 +4,17 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Auto Attendance</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-1') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='forest-6') }}">
     <script src="{{ url_for('static', filename='js/media-permissions.js') }}"></script>
     <style>
         body {
-            background: #0f172a;
-            color: #e2e8f0;
+            --attendance-ink: #21362a;
+            --attendance-muted: #68776a;
+            --attendance-green: #35664a;
+            --attendance-green-dark: #294f39;
+            --attendance-border: #dce4d8;
+            background: #f4f5ee;
+            color: var(--attendance-ink);
             font-family: Arial, sans-serif;
             margin: 0;
             padding: 0;
@@ -19,10 +24,12 @@
             align-items: center;
             justify-content: space-between;
             padding: 20px 40px;
-            background: #111827;
+            background: #fcfcf8;
+            border-bottom: 1px solid var(--attendance-border);
+            box-shadow: 0 4px 18px rgba(34, 52, 40, 0.06);
         }
         nav .logo {
-            color: #00ffff;
+            color: var(--attendance-green);
             font-size: 20px;
             font-weight: bold;
         }
@@ -34,8 +41,11 @@
             padding: 0;
         }
         nav ul li a {
-            color: #cbd5e1;
+            color: var(--attendance-muted);
             text-decoration: none;
+        }
+        nav ul li a:hover {
+            color: var(--attendance-green);
         }
         .container {
             width: 90%;
@@ -45,40 +55,57 @@
             gap: 24px;
         }
         .card {
-            background: rgba(15, 23, 42, 0.95);
+            background: rgba(255, 255, 255, 0.96);
             padding: 24px;
             border-radius: 18px;
-            border: 1px solid #1e293b;
-            box-shadow: 0 20px 60px rgba(15, 23, 42, 0.35);
+            border: 1px solid var(--attendance-border);
+            box-shadow: 0 18px 48px rgba(34, 52, 40, 0.09);
         }
         .card h2 {
-            color: #22d3ee;
+            color: var(--attendance-ink);
             margin-bottom: 18px;
+        }
+        .card p,
+        .card label {
+            color: var(--attendance-muted);
         }
         video {
             width: 100%;
             border-radius: 16px;
-            border: 2px solid #22d3ee;
-            background: black;
+            border: 2px solid var(--attendance-border);
+            background: #e9eee5;
         }
         .status {
             margin-top: 18px;
             padding: 16px;
             border-radius: 12px;
-            background: rgba(30, 41, 59, 0.8);
-            color: #e2e8f0;
+            background: #f3f6ef;
+            color: var(--attendance-ink);
             font-size: 16px;
         }
         button {
             cursor: pointer;
-            border: none;
+            border: 1px solid var(--attendance-green);
             border-radius: 10px;
             padding: 14px 22px;
-            background: #22d3ee;
-            color: #0f172a;
+            background: var(--attendance-green);
+            color: #fff;
             font-weight: 700;
             font-size: 16px;
             margin-top: 16px;
+        }
+        button:hover {
+            background: var(--attendance-green-dark);
+        }
+        button:focus-visible,
+        nav a:focus-visible,
+        input:focus-visible {
+            outline: 3px solid #9bab92;
+            outline-offset: 2px;
+        }
+        button:disabled {
+            cursor: wait;
+            opacity: 0.7;
         }
         audio {
             width: 100%;
@@ -93,31 +120,34 @@
         }
         .upload-mode button {
             margin-top: 0;
-            background: #1e293b;
-            color: #cbd5e1;
+            border-color: var(--attendance-border);
+            background: #edf1e8;
+            color: var(--attendance-muted);
         }
         .upload-mode button[aria-pressed="true"] {
-            background: #22d3ee;
-            color: #0f172a;
+            border-color: var(--attendance-green);
+            background: var(--attendance-green);
+            color: #fff;
         }
         .photo-input {
             display: block;
             width: 100%;
             padding: 14px;
-            border: 1px dashed #22d3ee;
+            border: 1px dashed #9bab92;
             border-radius: 12px;
-            background: #111827;
-            color: #cbd5e1;
+            background: #f8f9f4;
+            color: var(--attendance-ink);
         }
         .upload-status {
             min-height: 24px;
             margin-top: 16px;
-            color: #cbd5e1;
+            color: var(--attendance-muted);
         }
         .upload-results {
             padding-left: 22px;
             line-height: 1.7;
             overflow-wrap: anywhere;
+            color: var(--attendance-ink);
         }
         .upload-results:empty {
             display: none;
@@ -256,7 +286,7 @@
             <button id="retryButton" type="button" onclick="retryRecognition()" style="display:none;">Try Again</button>
             <button id="useVoiceButton" type="button" style="display:none;margin-left:10px;" onclick="useVoiceOnly()">Use Voice Only</button>
             <button id="backButton" type="button" style="display:none;margin-left:10px;" onclick="resetToCamera()">Back</button>
-            <button id="overrideButton" type="button" style="display:none;margin-left:10px;background:#ffb86b;color:black;" onclick="markPresentAnyway()">Mark Present Anyway</button>
+            <button id="overrideButton" type="button" style="display:none;margin-left:10px;" onclick="markPresentAnyway()">Mark Present Anyway</button>
             <audio id="audioPlayer" controls></audio>
         </div>
     </div>
@@ -274,6 +304,7 @@
         let attendanceInProgress = false;
         let recognizedStudent = null;
         let activeAudioStream = null;
+        const recentlyMarkedRolls = new Set();
 
         function stopActiveAudioStream() {
             if (activeAudioStream) {
@@ -414,6 +445,26 @@
             recognitionInterval = setInterval(tryAutoRecognize, 3000);
         }
 
+        function resumeContinuousRecognition(message, rollNumber) {
+            if (rollNumber) {
+                recentlyMarkedRolls.add(String(rollNumber));
+            }
+            attendanceInProgress = false;
+            recognizedStudent = null;
+            currentlyRecognizing = false;
+            stopActiveAudioStream();
+            statusEl.textContent = message + " Looking for the next student...";
+
+            if (recognitionInterval) {
+                clearInterval(recognitionInterval);
+            }
+            setTimeout(() => {
+                if (video.srcObject) {
+                    startRecognition();
+                }
+            }, 2500);
+        }
+
         function stopCamera(){
             try{
                 if (video && video.srcObject){
@@ -458,6 +509,11 @@
                 const data = await response.json();
 
                 if (data.recognized && data.student) {
+                    if (recentlyMarkedRolls.has(String(data.student.roll_number))) {
+                        statusEl.textContent = `✅ ${data.student.name}'s attendance is already marked. Waiting for another student...`;
+                        currentlyRecognizing = false;
+                        return;
+                    }
                     recognizedStudent = data.student;
                     clearInterval(recognitionInterval);
                     statusEl.textContent = `✅ Recognized ${data.student.name}. Recording voice for attendance...`;
@@ -531,8 +587,37 @@
                 console.error("Voice recording failed:", err);
                 stopActiveAudioStream();
                 statusEl.textContent = `⚠️ ${getMicErrorMessage(err)}`;
-                retryButton.style.display = "inline-block";
+                await submitFaceFallback();
                 attendanceInProgress = false;
+            }
+        }
+
+        async function submitFaceFallback() {
+            statusEl.textContent = "📤 Recording voice unavailable. Marking attendance by face...";
+            try {
+                const response = await fetch("/api/mark_attendance", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        roll_number: recognizedStudent.roll_number
+                    })
+                });
+                const result = await response.json();
+                if (result.success) {
+                    statusEl.textContent = `✅ Attendance marked for ${recognizedStudent.name} by face recognition.`;
+                    retryButton.style.display = "none";
+                    resumeContinuousRecognition(statusEl.textContent, recognizedStudent.roll_number);
+                } else {
+                    statusEl.textContent = `⚠️ ${result.message}`;
+                    retryButton.style.display = "inline-block";
+                    if (String(result.message).includes("already marked")) {
+                        resumeContinuousRecognition(statusEl.textContent, recognizedStudent.roll_number);
+                    }
+                }
+            } catch (err) {
+                console.error("Face fallback failed:", err);
+                statusEl.textContent = "⚠️ Face fallback submission error.";
+                retryButton.style.display = "inline-block";
             }
         }
 
@@ -613,6 +698,7 @@
                 if (result.recognized) {
                     const pct = result.score? (Number(result.score)*100).toFixed(1) + '%':'?';
                     statusEl.textContent = `✅ Voice matched ${result.student.name}. Similarity: ${pct}. ${result.message || "Attendance recorded."}`;
+                    resumeContinuousRecognition(statusEl.textContent, result.student.roll_number);
                 } else {
                     statusEl.textContent = `⚠️ ${result.message || "Voice not recognized."}`;
                     retryButton.style.display = "inline-block";
@@ -654,10 +740,18 @@
 
                 if (result.success) {
                     const pct = result.score? (Number(result.score)*100).toFixed(1) + '%':'?';
-                    statusEl.textContent = `✅ Attendance marked for ${recognizedStudent.name}. Voice match: ${pct}`;
+                    if (result.voice_verified) {
+                        statusEl.textContent = `✅ Attendance marked for ${recognizedStudent.name}. Voice match: ${pct}`;
+                    } else {
+                        statusEl.textContent = `✅ Attendance marked for ${recognizedStudent.name} by face recognition. Voice did not match.`;
+                    }
+                    resumeContinuousRecognition(statusEl.textContent, recognizedStudent.roll_number);
                 } else {
                     statusEl.textContent = `⚠️ ${result.message}`;
                     retryButton.style.display = "inline-block";
+                    if (String(result.message).includes("already marked")) {
+                        resumeContinuousRecognition(statusEl.textContent, recognizedStudent.roll_number);
+                    }
                 }
             } catch (err) {
                 console.error("Attendance submit failed:", err);
@@ -680,6 +774,7 @@
                 const js = await res.json();
                 if (js.success){
                     statusEl.textContent = `✅ Attendance forced for ${roll}.`;
+                    resumeContinuousRecognition(statusEl.textContent, roll);
                 } else {
                     statusEl.textContent = `⚠️ ${js.message || 'Unable to force attendance'}`;
                 }
@@ -710,5 +805,6 @@
         window.onload = enableDevices;
     </script>
     {% endif %}
+{% include "_assistant_widget.html" %}
 </body>
 </html>

@@ -1,9 +1,11 @@
 import os
+from dotenv import load_dotenv
 
 # ==============================
 # Project Base Directory
 # ==============================
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
+load_dotenv(os.path.join(BASE_DIR, ".env"), override=False)
 
 # ==============================
 # Database
@@ -86,6 +88,16 @@ VOICE_FACE_MATCH_THRESHOLD = float(os.getenv("VOICE_FACE_MATCH_THRESHOLD", "0.98
 # Attendance Settings
 # ==============================
 ALLOW_ONE_ATTENDANCE_PER_DAY = True
+GOOGLE_SHEETS_CREDENTIALS_FILE = os.getenv(
+    "GOOGLE_SHEETS_CREDENTIALS_FILE", ""
+).strip()
+GOOGLE_SHEETS_SPREADSHEET_ID = os.getenv(
+    "GOOGLE_SHEETS_SPREADSHEET_ID", ""
+).strip()
+GOOGLE_SHEETS_GID = os.getenv("GOOGLE_SHEETS_GID", "0").strip()
+GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS = int(
+    os.getenv("GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS", "1800")
+)
 
 # ==============================
 # OTP Settings

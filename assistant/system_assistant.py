@@ -1,6 +1,27 @@
 """Local help for setup, use, and troubleshooting of the attendance system."""
 
+import re
+
 from assistant.attendance_assistant import get_general_answer
+
+
+def is_teacher_count_question(question):
+    return re.search(
+        r"\b(?:how many|number of|count of|total(?: number of)?)\s+"
+        r"(?:the\s+)?teachers?\b|\bteachers?\s+count\b",
+        question,
+        re.IGNORECASE,
+    ) is not None
+
+
+def is_teacher_list_question(question):
+    return re.search(
+        r"\bteachers?\s+(?:names?|details|information|info)\b|"
+        r"\b(?:who are|list|show)\s+(?:the\s+)?teachers?\b|"
+        r"\b(?:give|tell|provide)\s+me\s+(?:the\s+)?teachers?\b",
+        question,
+        re.IGNORECASE,
+    ) is not None
 
 
 _ANSWERS = (
