@@ -43,6 +43,14 @@ class Student(db.Model):
     def __repr__(self):
         return f"<Student {self.name}>"
 
+
+def student_roll_number_key(student):
+    roll_number = str(student.roll_number).strip()
+    if roll_number.isdecimal():
+        return (0, int(roll_number), roll_number)
+    return (1, 0, roll_number.casefold())
+
+
 # ==========================
 # Attendance Table
 # ==========================

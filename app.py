@@ -59,7 +59,8 @@ from models.database import (
     AttendanceSheetSync,
     Admin,
     Teacher,
-    init_database
+    init_database,
+    student_roll_number_key,
 )
 
 from models.attendance import AttendanceManager
@@ -786,7 +787,10 @@ def verify_otp_api():
 @grade_access_required
 def dashboard():
     teacher_grade = session["teacher_grade"]
-    students = Student.query.filter_by(year=teacher_grade).all()
+    students = sorted(
+        Student.query.filter_by(year=teacher_grade).all(),
+        key=student_roll_number_key,
+    )
     student_ids = [student.id for student in students]
 
     total_students = len(students)
@@ -894,6 +898,7 @@ def system_assistant_api():
             if session.get("teacher_logged_in")
             else None
         )
+<<<<<<< HEAD
         requested_grade, grade_was_requested = _requested_grade(question)
         if grade_was_requested and requested_grade is None:
             return jsonify({
@@ -902,11 +907,20 @@ def system_assistant_api():
             }), 400
         grade = requested_grade or session.get("teacher_grade")
         has_grade_access = (
+=======
+        requested_grade, grade = parse_requested_grade(question)
+        if requested_grade and grade is None:
+            return jsonify({
+                "success": True,
+                "message": "Please specify a valid grade: LKG, UKG, or 1st through 12th.",
+            })
+        if not requested_grade:
+            grade = None if is_admin else session.get("teacher_grade")
+        has_grade_access = is_admin or (
+>>>>>>> 03d3aeb4 (asfg)
             grade in TEACHER_GRADES
-            and (
-                is_admin
-                or (teacher and grade in (teacher.assigned_grades or []))
-            )
+            and teacher
+            and grade in (teacher.assigned_grades or [])
         )
         if has_grade_access:
             if is_attendance_chart_question(question):
@@ -1521,9 +1535,10 @@ def attendance_for_date():
         target_date = datetime.utcnow().date()
 
     teacher_grade = session.get("teacher_grade")
-    students = Student.query.filter_by(year=teacher_grade).order_by(
-        Student.roll_number
-    ).all()
+    students = sorted(
+        Student.query.filter_by(year=teacher_grade).all(),
+        key=student_roll_number_key,
+    )
     results = []
     for s in students:
         att = Attendance.query.filter_by(student_id=s.id, date=target_date).first()
@@ -1884,7 +1899,10 @@ def mark_attendance_api():
 @grade_access_required
 def students_api():
 
-    students = Student.query.filter_by(year=session["teacher_grade"]).all()
+    students = sorted(
+        Student.query.filter_by(year=session["teacher_grade"]).all(),
+        key=student_roll_number_key,
+    )
 
     data = []
 

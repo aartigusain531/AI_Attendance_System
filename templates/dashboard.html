@@ -126,8 +126,10 @@
     </div>
 </div>
 
-<table>
+<div class="dashboard-table-wrapper">
+<table class="student-table{% if session.get('admin_logged_in') %} has-actions{% endif %}">
 
+<thead>
 <tr>
     <th>Face</th>
     <th>Name</th>
@@ -137,7 +139,9 @@
     <th>Voice</th>
     {% if session.get('admin_logged_in') %}<th>Actions</th>{% endif %}
 </tr>
+</thead>
 
+<tbody>
 {% for student in students %}
 
 <tr>
@@ -175,9 +179,24 @@
 </tr>
 
 {% endfor %}
+</tbody>
 </table>
+</div>
 
 <script>
+const studentTableBody = document.querySelector(".student-table tbody");
+if (studentTableBody) {
+    const studentRows = Array.from(studentTableBody.rows);
+    studentRows.sort((left, right) =>
+        left.cells[2].textContent.trim().localeCompare(
+            right.cells[2].textContent.trim(),
+            undefined,
+            { numeric: true, sensitivity: "base" }
+        )
+    );
+    studentTableBody.append(...studentRows);
+}
+
 async function loadTodayAttendance(){
     try{
         const today = new Date().toISOString().slice(0,10);
@@ -234,7 +253,8 @@ async function deleteStudent(roll, year, button) {
     <button id="loadBtn">Load</button>
     <div id="info" style="margin-top:12px;color:#cbd5e1"></div>
 
-    <table id="calendarResults" style="margin-top:12px">
+    <div class="calendar-table-wrapper">
+    <table id="calendarResults" class="attendance-calendar-table" style="margin-top:12px">
         <thead>
             <tr>
                 <th>Roll</th><th>Name</th><th>Department</th><th>Status</th><th>Time</th>
@@ -243,6 +263,7 @@ async function deleteStudent(roll, year, button) {
         </thead>
         <tbody></tbody>
     </table>
+    </div>
 </div>
 
 <script>
@@ -285,7 +306,13 @@ async function loadForDate(dateStr){
         const js = await res.json();
         if(res.status !== 200){ info.textContent = js.error || 'Unable to load'; return }
         info.textContent = 'Attendance for ' + js.date;
-        js.data.forEach(s =>{
+        js.data.sort((left, right) =>
+            String(left.roll).localeCompare(
+                String(right.roll),
+                undefined,
+                { numeric: true, sensitivity: 'base' }
+            )
+        ).forEach(s =>{
             const tr = document.createElement('tr');
             [s.roll, s.name, s.department].forEach(value => {
                 const cell = document.createElement('td');
@@ -351,6 +378,10 @@ loadBtn.addEventListener('click', ()=>{
 })();
 </script>
 
+<<<<<<< HEAD
 {% include "_assistant_widget.html" %}
+=======
+<script src="{{ url_for('static', filename='js/system-assistant.js') }}"></script>
+>>>>>>> 03d3aeb4 (asfg)
 </body>
 </html>

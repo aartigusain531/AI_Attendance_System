@@ -32,12 +32,14 @@ th,td{padding:10px;border-bottom:1px solid rgba(255,255,255,.06)}
 <input type="date" id="datePicker" />
 <button id="loadBtn">Load</button>
 <div id="info" style="margin-top:12px"></div>
-<table id="results" style="margin-top:12px">
+<div class="calendar-table-wrapper">
+<table id="results" class="attendance-calendar-table" style="margin-top:12px">
 <thead>
 <tr><th>Roll</th><th>Name</th><th>Department</th><th>Status</th><th>Time</th></tr>
 </thead>
 <tbody></tbody>
 </table>
+</div>
 </div>
 </div>
 <script>
@@ -57,7 +59,13 @@ async function loadForDate(dateStr){
         const js = await res.json();
         if(res.status !== 200){ info.textContent = js.error || 'Unable to load'; return }
         info.textContent = 'Attendance for ' + js.date;
-        js.data.forEach(s =>{
+        js.data.sort((left, right) =>
+            String(left.roll).localeCompare(
+                String(right.roll),
+                undefined,
+                { numeric: true, sensitivity: 'base' }
+            )
+        ).forEach(s =>{
             const tr = document.createElement('tr');
             const statusClass = s.status === 'Present' ? 'present' : s.status === 'Leave' ? 'leave' : 'absent';
             tr.innerHTML = `<td>${s.roll}</td><td>${s.name}</td><td>${s.department}</td><td class="${statusClass}">${s.status}</td><td>${formatTime(s.time)}</td>`;
@@ -81,6 +89,10 @@ loadBtn.addEventListener('click', ()=>{
     loadForDate(today);
 })();
 </script>
+<<<<<<< HEAD
 {% include "_assistant_widget.html" %}
+=======
+<script src="{{ url_for('static', filename='js/system-assistant.js') }}"></script>
+>>>>>>> 03d3aeb4 (asfg)
 </body>
 </html>
