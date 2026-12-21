@@ -112,8 +112,16 @@ def is_least_attendance_question(question):
     ) is not None
 
 
+def _question_has_attendance_date(question):
+    return (
+        any(pattern.search(question) for pattern, _ in _REQUESTED_DATE_PATTERNS)
+        or _NATURAL_DATE_PATTERN.search(question) is not None
+        or re.search(r"\b(?:today|yesterday)\b", question, re.IGNORECASE) is not None
+    )
+
+
 def is_all_attendance_details_question(question):
-    if is_least_attendance_question(question):
+    if is_least_attendance_question(question) or _question_has_attendance_date(question):
         return False
 
     asks_all_details = re.search(
@@ -303,6 +311,14 @@ def answer_attendance_question(question, grade: str | None):
     least_attendance_requested = is_least_attendance_question(question)
     all_attendance_details_requested = is_all_attendance_details_question(question)
     normalized_question = question.casefold()
+    attendance_records_requested = any(
+        term in normalized_question
+        for term in (
+            "attendance record", "attendance records", "attendance details",
+            "attendance history", "attendence record", "attendence records",
+            "attendence details", "attendence history",
+        )
+    )
     asks_present = bool(re.search(r"\bpresent\b", normalized_question))
     asks_absent = bool(re.search(r"\babsent\b", normalized_question))
     asks_both_statuses = asks_present and asks_absent
@@ -350,6 +366,13 @@ def answer_attendance_question(question, grade: str | None):
         return (
             f"{student.name} ({student.roll_number}){student_grade} — "
             f"{status}{suffix}"
+        )
+
+    def attendance_record_message():
+        return (
+            f"Attendance record for {grade_scope} on {target_date} "
+            f"({len(students)}):\n"
+            + "\n".join(attendance_line(student) for student in students[:50])
         )
 
     full_name_matches = []
@@ -502,7 +525,7 @@ def answer_attendance_question(question, grade: str | None):
         history_requested = any(
             term in question.casefold()
             for term in ("history", "records", "how many times", "attendance count")
-        )
+        ) and not _question_has_attendance_date(question)
         if history_requested:
             records = Attendance.query.filter_by(student_id=student.id).order_by(
                 Attendance.date.desc(), Attendance.time.desc()
@@ -528,6 +551,8 @@ def answer_attendance_question(question, grade: str | None):
             )
     elif not students:
         message = f"There are no students registered in {grade_scope}."
+    elif attendance_records_requested and _question_has_attendance_date(question):
+        message = attendance_record_message()
     elif any(
         term in question.casefold()
         for term in ("total attendance", "attendance records", "attendance count")
@@ -599,12 +624,18 @@ def answer_attendance_question(question, grade: str | None):
             )
     elif any(
         term in question.casefold()
-        for term in ("all students", "list students", "student list", "show students")
-    ):
+        for term in (
+            "all students", "list students", "student list", "show students",
+        )
+    ) or attendance_records_requested:
         message = (
-            f"Students in {grade_scope} and their attendance on {target_date} "
-            f"({len(students)}):\n"
-            + "\n".join(attendance_line(student) for student in students[:50])
+            attendance_record_message()
+            if attendance_records_requested
+            else (
+                f"Students in {grade_scope} and their attendance on {target_date} "
+                f"({len(students)}):\n"
+                + "\n".join(attendance_line(student) for student in students[:50])
+            )
         )
         if len(students) > 50:
             message += f"\n…and {len(students) - 50} more."

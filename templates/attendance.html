@@ -159,7 +159,7 @@
     <nav>
         <div class="logo">🤖 AI Attendance</div>
         <ul>
-            <li><a href="/dashboard">Dashboard</a></li>
+            <li><a href="{{ url_for('teacher_grade') }}">Dashboard</a></li>
             <li><a href="/logout">Logout</a></li>
         </ul>
     </nav>
@@ -267,7 +267,7 @@
         <div class="logo">🤖 AI Attendance</div>
         <ul>
             <li><a href="{{ url_for('home') }}">Home</a></li>
-            <li><a href="/dashboard">Dashboard</a></li>
+            <li><a href="{{ url_for('teacher_grade') if session.get('admin_logged_in') or session.get('teacher_logged_in') else url_for('dashboard') }}">Dashboard</a></li>
             {% if session.get('teacher_logged_in') %}
             <li><a href="{{ url_for('attendance_page', mode='photos') }}">Upload Photos</a></li>
             {% endif %}

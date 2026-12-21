@@ -123,6 +123,25 @@ def test_grade_attendance_record_request_returns_full_history(attendance_app):
     assert "2026-12-16" in answer
 
 
+@pytest.mark.parametrize("record_term", ["attendance record", "attendance records"])
+def test_grade_attendance_record_with_date_returns_only_that_day(
+    attendance_app,
+    record_term,
+):
+    question = f"{record_term} of grade 11 according to 16th December 2026"
+    assert not is_all_attendance_details_question(
+        "attendance record of grade 11 according to 16th dec"
+    )
+
+    with attendance_app.app_context():
+        answer = answer_attendance_question(question, "11th")
+
+    assert "Attendance record for grade 11th on 2026-12-16 (4):" in answer
+    assert "High Count (01) — Present" in answer
+    assert "Low Count A (02) — Absent" in answer
+    assert "2026-12-15" not in answer
+
+
 @pytest.mark.parametrize(
     "question",
     [

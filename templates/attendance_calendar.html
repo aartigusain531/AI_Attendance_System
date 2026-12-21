@@ -20,7 +20,7 @@ th,td{padding:10px;border-bottom:1px solid rgba(255,255,255,.06)}
 <div class="logo">🤖 AI Attendance</div>
 <ul>
 <li><a href="{{ url_for('home') }}">Home</a></li>
-<li><a href="/dashboard">Dashboard</a></li>
+<li><a href="{{ url_for('teacher_grade') if session.get('admin_logged_in') or session.get('teacher_logged_in') else url_for('dashboard') }}">Dashboard</a></li>
 <li><a href="/attendance">Attendance</a></li>
 <li><a href="/attendance_calendar">Attendance Calendar</a></li>
 </ul>
