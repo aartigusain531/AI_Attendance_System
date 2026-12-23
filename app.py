@@ -67,7 +67,7 @@ from models.attendance import AttendanceManager
 from integrations.google_sheets import (
     GoogleSheetsSyncError,
     enqueue_existing_attendance,
-    start_attendance_sync_scheduler,
+    sync_pending_attendance,
 )
 from assistant.attendance_assistant import (
     answer_attendance_question,
@@ -131,13 +131,15 @@ app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = config.SQLALCHEMY_TRACK_MODIFICAT
 # Initialize Database
 init_database(app)
 
-if config.GOOGLE_SHEETS_CREDENTIALS_FILE or config.GOOGLE_SHEETS_SPREADSHEET_ID:
+if (
+    config.GOOGLE_SHEETS_CREDENTIALS_FILE
+    and config.GOOGLE_SHEETS_SPREADSHEET_ID
+):
     with app.app_context():
         try:
             enqueue_existing_attendance()
         except GoogleSheetsSyncError as error:
             app.logger.error("Google Sheets attendance sync is pending: %s", error)
-    start_attendance_sync_scheduler(app)
 
 otp_store = {}
 
@@ -1820,12 +1822,67 @@ def teacher_mark_attendance_status():
             "message": "Unable to save Leave attendance right now. Please try again.",
         }), 500
 
+    try:
+        synced_count = sync_pending_attendance()
+    except (GoogleSheetsSyncError, SQLAlchemyError) as error:
+        db.session.rollback()
+        app.logger.error("Google Sheets attendance upload failed: %s", error)
+        return jsonify({
+            "success": False,
+            "saved_locally": True,
+            "message": (
+                "Attendance was saved locally, but Google Sheets upload failed. "
+                f"It remains queued for retry. {error}"
+            ),
+        }), 502
+
     student_count = len(students)
     student_label = "student" if student_count == 1 else "students"
     return jsonify({
         "success": True,
-        "message": f"{student_count} {student_label} marked {status} on {target_date}.",
+        "message": (
+            f"{student_count} {student_label} marked {status} on {target_date} "
+            f"and uploaded to Google Sheets ({synced_count} record(s))."
+        ),
     })
+
+
+@app.route("/api/google-sheets/upload-attendance", methods=["POST"])
+@grade_access_required
+def upload_attendance_to_google_sheets():
+    is_admin = (
+        session.get("admin_logged_in")
+        and session.get("admin_username") == "admin"
+    )
+    if not session.get("teacher_logged_in") and not is_admin:
+        return jsonify({
+            "success": False,
+            "message": "Only signed-in teachers and admins can upload attendance.",
+        }), 403
+
+    try:
+        synced_count = sync_pending_attendance()
+    except GoogleSheetsSyncError as error:
+        app.logger.error("Google Sheets attendance upload failed: %s", error)
+        return jsonify({
+            "success": False,
+            "message": f"Google Sheets attendance upload failed. {error}",
+        }), 502
+    except SQLAlchemyError as error:
+        db.session.rollback()
+        app.logger.exception("Google Sheets attendance upload failed.")
+        return jsonify({
+            "success": False,
+            "message": f"Google Sheets attendance upload failed. {error}",
+        }), 500
+
+    if synced_count:
+        message = (
+            f"Uploaded {synced_count} attendance record(s) to Google Sheets."
+        )
+    else:
+        message = "There is no new attendance waiting to upload."
+    return jsonify({"success": True, "message": message})
 
 
 @app.route("/api/mark_attendance", methods=["POST"])

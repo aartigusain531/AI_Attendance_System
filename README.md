@@ -154,8 +154,10 @@ The app can sync existing and newly marked attendance to a Google Sheet. Create
 a Google Cloud service account, enable the Google Sheets API, and share the
 spreadsheet with the service account's `client_email` with **Editor** access.
 Keep its JSON key outside the repository. The public “Anyone with the link”
-setting does not grant write access. Set `GOOGLE_SHEETS_CREDENTIALS_FILE`,
-`GOOGLE_SHEETS_SPREADSHEET_ID`, and optionally `GOOGLE_SHEETS_GID` in `.env`.
+setting does not grant write access. Set `GOOGLE_SHEETS_CREDENTIALS_FILE` and
+`GOOGLE_SHEETS_SPREADSHEET_ID` in `.env`; the supplied spreadsheet ID is shown
+in `.env.example`. Set `GOOGLE_SHEETS_GID` if the initial worksheet tab is not
+the first tab.
 
 `GOOGLE_SHEETS_GID` selects the initial worksheet tab (`gid` in its URL;
 defaults to `0`). The app creates a separate worksheet for each month, with
@@ -166,12 +168,13 @@ there is currently no holiday calendar. The working-day total is not shown as
 a separate column. The current date remains provisional until the next day
 when calculating absences.
 
-Attendance is first saved locally. A background worker uploads the relevant
-monthly table after queued attendance has been in SQLite for at least 30
-minutes, checking for eligible records every minute. If Google is temporarily
-unavailable, records remain queued and the worker retries on its next check.
-The delay can be changed with `GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS`. Sync
-errors are logged; the local database remains authoritative.
+Attendance is first saved locally and queued. It is uploaded only when a
+teacher or admin clicks **Upload Attendance** in the attendance calendar; there
+is no 30-minute background upload. If Google is temporarily unavailable,
+records remain queued for the next manual upload. Selecting students marked as
+Leave and clicking the button saves those Leave records and uploads queued
+attendance together. Without Leave selections, the button uploads queued
+attendance only.
 
 ---
 

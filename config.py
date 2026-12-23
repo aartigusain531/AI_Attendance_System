@@ -95,9 +95,6 @@ GOOGLE_SHEETS_SPREADSHEET_ID = os.getenv(
     "GOOGLE_SHEETS_SPREADSHEET_ID", ""
 ).strip()
 GOOGLE_SHEETS_GID = os.getenv("GOOGLE_SHEETS_GID", "0").strip()
-GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS = int(
-    os.getenv("GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS", "1800")
-)
 
 # ==============================
 # OTP Settings

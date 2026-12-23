@@ -68,7 +68,7 @@ class AttendanceManager:
         )
         return True, (
             f"Attendance marked for {student.name}.{update_message} "
-            "Google Sheets sync is queued."
+            "Click Upload Attendance to sync it with Google Sheets."
         )
 
     @staticmethod
