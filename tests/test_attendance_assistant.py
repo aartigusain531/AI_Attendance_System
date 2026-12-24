@@ -29,6 +29,101 @@ def test_present_count_question_is_live_attendance_question():
     )
 
 
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How many student were on leave on 22 December?",
+        "How many students were on leave on 22 December?",
+    ],
+)
+def test_leave_count_questions_are_live_attendance_questions(question):
+    assert attendance_assistant.is_live_attendance_question(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "name of student",
+        "names of students",
+        "student names",
+        "who are the students?",
+        "name those students",
+        "names of those students",
+    ],
+)
+def test_student_name_questions_are_live_attendance_questions(question):
+    assert attendance_assistant.is_live_attendance_question(question)
+
+
+def test_student_name_question_lists_registered_students(monkeypatch):
+    student = SimpleNamespace(
+        id=1,
+        name="Alex One",
+        roll_number="16",
+        year="11th",
+    )
+    student_query = MagicMock()
+    student_query.filter_by.return_value.all.return_value = [student]
+    attendance_query = MagicMock()
+    attendance_query.filter.return_value.all.return_value = []
+    monkeypatch.setattr(
+        attendance_assistant,
+        "Student",
+        SimpleNamespace(query=student_query),
+    )
+    monkeypatch.setattr(
+        attendance_assistant,
+        "Attendance",
+        SimpleNamespace(
+            query=attendance_query,
+            student_id=column("student_id"),
+            date=column("date"),
+        ),
+    )
+
+    answer = attendance_assistant.answer_attendance_question(
+        "name of student",
+        "11th",
+    )
+
+    assert "Alex One (16)" in answer
+
+
+def test_singular_student_leave_count_returns_the_requested_date_count(monkeypatch):
+    students = [
+        SimpleNamespace(id=1, name="Alex One", roll_number="1", year="11th"),
+        SimpleNamespace(id=2, name="Alex Two", roll_number="2", year="11th"),
+    ]
+    student_query = MagicMock()
+    student_query.filter_by.return_value.all.return_value = students
+    attendance_query = MagicMock()
+    attendance_query.filter.return_value.all.return_value = [
+        SimpleNamespace(student_id=1, status="Leave", time=None),
+        SimpleNamespace(student_id=2, status="Present", time=None),
+    ]
+    monkeypatch.setattr(
+        attendance_assistant,
+        "Student",
+        SimpleNamespace(query=student_query),
+    )
+    monkeypatch.setattr(
+        attendance_assistant,
+        "Attendance",
+        SimpleNamespace(
+            query=attendance_query,
+            student_id=column("student_id"),
+            date=column("date"),
+        ),
+    )
+
+    answer = attendance_assistant.answer_attendance_question(
+        "How many student were on leave on 22 December 2026?",
+        "11th",
+    )
+
+    assert answer == "1 student is marked Leave in grade 11th on 2026-12-22."
+
+
 def test_student_roll_number_sort_key_sorts_numeric_values():
     students = [
         SimpleNamespace(roll_number="10"),

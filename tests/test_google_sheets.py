@@ -61,8 +61,33 @@ def test_monthly_table_marks_weekdays_and_calculates_totals():
     assert first_student[2:12] == ["", "", "", "P", "L", "A", "", "", "A", "P"]
     assert first_student[-3:] == [2, 1, 2]
     second_student = values[2]
-    assert second_student[2:12] == ["", "", "", "", "", "", "", "", "A", ""]
-    assert second_student[-3:] == [0, 0, 1]
+    assert second_student[2:12] == ["", "", "", "", "", "", "", "", "A", "A"]
+    assert second_student[-3:] == [0, 0, 2]
+
+
+def test_current_workday_defaults_to_absent_except_present_or_leave():
+    students = [
+        SimpleNamespace(
+            id=student_id,
+            name=f"Student {student_id}",
+            registered_on=datetime(2026, 3, 1),
+        )
+        for student_id in range(1, 4)
+    ]
+    attendances = [
+        SimpleNamespace(student_id=1, date=date(2026, 3, 10), status="Leave"),
+        SimpleNamespace(student_id=2, date=date(2026, 3, 10), status="Present"),
+    ]
+
+    values = build_monthly_attendance_values(
+        students,
+        attendances,
+        2026,
+        3,
+        today=date(2026, 3, 10),
+    )
+
+    assert [row[2 + 9] for row in values[1:]] == ["L", "P", "A"]
 
 
 def test_month_headers_follow_month_length():
@@ -176,4 +201,4 @@ def test_month_table_counts_explicit_weekend_absence():
     row = values[1]
     assert row[2 + 6] == "A"
     assert row[2 + 7] == "L"
-    assert row[-3:] == [0, 1, 7]
+    assert row[-3:] == [0, 1, 8]
