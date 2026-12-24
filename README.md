@@ -168,13 +168,15 @@ there is currently no holiday calendar. The working-day total is not shown as
 a separate column. The current date remains provisional until the next day
 when calculating absences.
 
-Attendance is first saved locally and queued. It is uploaded only when a
-teacher or admin clicks **Upload Attendance** in the attendance calendar; there
-is no 30-minute background upload. If Google is temporarily unavailable,
-records remain queued for the next manual upload. Selecting students marked as
-Leave and clicking the button saves those Leave records and uploads queued
-attendance together. Without Leave selections, the button uploads queued
-attendance only.
+Attendance is first saved locally. A background worker uploads the relevant
+monthly table after queued attendance has been in SQLite for at least 30
+minutes, checking for eligible records every minute. If Google is temporarily
+unavailable, records remain queued and the worker retries on its next check.
+The delay can be changed with `GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS`. Sync
+errors are logged; the local database remains authoritative. Teachers and
+admins can also click **Upload Attendance** in the attendance calendar to
+immediately upload the selected month's table, including recent records.
+Selected Leave checkboxes are saved before the upload.
 
 ---
 

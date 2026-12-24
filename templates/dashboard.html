@@ -259,7 +259,7 @@ async function deleteStudent(roll, year, button) {
     <div id="info" style="margin-top:12px;color:#cbd5e1"></div>
     {% if session.get('teacher_logged_in') or session.get('admin_logged_in') %}
     <div style="display:flex;justify-content:flex-end;margin-top:12px;">
-        <button id="uploadLeaveAttendance" type="button" style="padding:10px 16px;border:0;border-radius:8px;background:#22c55e;color:#052e16;font-weight:700;">Upload Attendance</button>
+        <button id="uploadAttendance" type="button" style="padding:10px 16px;border:0;border-radius:8px;background:#22c55e;color:#052e16;font-weight:700;">Upload Attendance</button>
     </div>
     {% endif %}
 
@@ -281,46 +281,55 @@ const datePicker = document.getElementById('datePicker');
 const loadBtn = document.getElementById('loadBtn');
 const info = document.getElementById('info');
 const tbody = document.querySelector('#calendarResults tbody');
-const uploadLeaveAttendanceButton = document.getElementById('uploadLeaveAttendance');
+const uploadAttendanceButton = document.getElementById('uploadAttendance');
 
 function formatTime(t){return t? t : '-'}
 
-async function uploadLeaveAttendance() {
+async function uploadAttendance() {
     const rollNumbers = Array.from(
         tbody.querySelectorAll('.leave-attendance-checkbox:checked')
     ).map(checkbox => checkbox.value);
-
-    uploadLeaveAttendanceButton.disabled = true;
+    const attendanceDate = tbody.dataset.attendanceDate;
+    uploadAttendanceButton.disabled = true;
+    uploadAttendanceButton.textContent = 'Uploading...';
     try {
-        const response = await fetch(
-            rollNumbers.length
-                ? '/api/teacher/attendance-status'
-                : '/api/google-sheets/upload-attendance',
-            {
+        if (rollNumbers.length) {
+            info.textContent = 'Saving Leave attendance...';
+            const leaveResponse = await fetch('/api/teacher/attendance-status', {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify(rollNumbers.length ? {
+                body: JSON.stringify({
                     roll_numbers: rollNumbers,
                     status: 'Leave',
-                    date: tbody.dataset.attendanceDate
-                } : {})
+                    date: attendanceDate
+                })
+            });
+            const leaveResult = await leaveResponse.json();
+            if (!leaveResponse.ok || !leaveResult.success) {
+                info.textContent = leaveResult.message || 'Unable to save attendance status.';
+                return;
             }
-        );
+        }
+
+        info.textContent = 'Uploading attendance to Google Sheets...';
+        const response = await fetch('/api/teacher/upload-attendance', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({date: attendanceDate})
+        });
         const result = await response.json();
         if (!response.ok || !result.success) {
-            if (result.saved_locally) {
-                await loadForDate(tbody.dataset.attendanceDate);
-            }
-            info.textContent = result.message || 'Unable to save attendance status.';
+            info.textContent = result.message || 'Unable to upload attendance.';
             return;
         }
-        await loadForDate(tbody.dataset.attendanceDate);
+        await loadForDate(attendanceDate);
         info.textContent = result.message;
     } catch (error) {
         console.error('Unable to upload attendance:', error);
         info.textContent = 'Unable to upload attendance. Please try again.';
     } finally {
-        uploadLeaveAttendanceButton.disabled = false;
+        uploadAttendanceButton.disabled = false;
+        uploadAttendanceButton.textContent = 'Upload Attendance';
     }
 }
 
@@ -386,8 +395,8 @@ loadBtn.addEventListener('click', ()=>{
     const d = datePicker.value;
     loadForDate(d);
 });
-if (uploadLeaveAttendanceButton) {
-    uploadLeaveAttendanceButton.addEventListener('click', uploadLeaveAttendance);
+if (uploadAttendanceButton) {
+    uploadAttendanceButton.addEventListener('click', uploadAttendance);
 }
 
 // Load today by default

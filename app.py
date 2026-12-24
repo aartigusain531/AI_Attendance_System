@@ -68,6 +68,8 @@ from integrations.google_sheets import (
     GoogleSheetsSyncError,
     enqueue_existing_attendance,
     sync_pending_attendance,
+    start_attendance_sync_scheduler,
+    upload_attendance_month,
 )
 from assistant.attendance_assistant import (
     answer_attendance_question,
@@ -1745,75 +1747,13 @@ def teacher_mark_attendance_status():
         return jsonify({"success": False, "message": "Attendance cannot be marked for a future date."}), 400
 
     try:
-        students = Student.query.filter(
-            Student.year == session["teacher_grade"],
-            Student.roll_number.in_(roll_numbers),
-        ).all()
-        students_by_roll = {student.roll_number: student for student in students}
-        if len(students_by_roll) != len(roll_numbers):
-            return jsonify({
-                "success": False,
-                "message": "One or more selected students were not found in your assigned grade.",
-            }), 404
-
-        student_ids = [student.id for student in students]
-        attendance_by_student = {
-            attendance.student_id: attendance
-            for attendance in Attendance.query.filter(
-                Attendance.student_id.in_(student_ids),
-                Attendance.date == target_date,
-            ).all()
-        }
-        present_students = [
-            student.name
-            for student in students
-            if (
-                attendance_by_student.get(student.id)
-                and (attendance_by_student[student.id].status or "Present").casefold() == "present"
-            )
-        ]
-        if present_students:
-            return jsonify({
-                "success": False,
-                "message": (
-                    "Already marked Present via face/voice: "
-                    + ", ".join(present_students)
-                ),
-            }), 409
-
-        attendance_records = []
-        for student in students:
-            attendance = attendance_by_student.get(student.id)
-            if attendance:
-                attendance.status = status
-                attendance.time = None
-                attendance.verification_method = "Teacher Manual"
-            else:
-                attendance = Attendance(
-                    student_id=student.id,
-                    date=target_date,
-                    time=None,
-                    status=status,
-                    verification_method="Teacher Manual",
-                )
-                db.session.add(attendance)
-            attendance_records.append(attendance)
-
-        db.session.flush()
-        attendance_ids = [attendance.id for attendance in attendance_records]
-        sync_entries = {
-            entry.attendance_id: entry
-            for entry in AttendanceSheetSync.query.filter(
-                AttendanceSheetSync.attendance_id.in_(attendance_ids)
-            ).all()
-        }
-        for attendance in attendance_records:
-            sync_entry = sync_entries.get(attendance.id)
-            if sync_entry:
-                sync_entry.synced_at = None
-            else:
-                db.session.add(AttendanceSheetSync(attendance_id=attendance.id))
-        db.session.commit()
+        success, message, status_code = AttendanceManager.mark_leave_and_absent(
+            roll_numbers,
+            session["teacher_grade"],
+            target_date,
+        )
+        if not success:
+            return jsonify({"success": False, "message": message}), status_code
     except SQLAlchemyError:
         db.session.rollback()
         app.logger.exception("Unable to save teacher leave status.")
@@ -1822,27 +1762,67 @@ def teacher_mark_attendance_status():
             "message": "Unable to save Leave attendance right now. Please try again.",
         }), 500
 
-    try:
-        synced_count = sync_pending_attendance()
-    except (GoogleSheetsSyncError, SQLAlchemyError) as error:
-        db.session.rollback()
-        app.logger.error("Google Sheets attendance upload failed: %s", error)
+    return jsonify({
+        "success": True,
+        "message": message,
+    })
+
+
+@app.route("/api/teacher/upload-attendance", methods=["POST"])
+@grade_access_required
+def teacher_upload_attendance():
+    is_admin = (
+        session.get("admin_logged_in")
+        and session.get("admin_username") == "admin"
+    )
+    if not session.get("teacher_logged_in") and not is_admin:
         return jsonify({
             "success": False,
-            "saved_locally": True,
-            "message": (
-                "Attendance was saved locally, but Google Sheets upload failed. "
-                f"It remains queued for retry. {error}"
-            ),
-        }), 502
+            "message": "Only signed-in teachers and admins can upload attendance.",
+        }), 403
 
-    student_count = len(students)
-    student_label = "student" if student_count == 1 else "students"
+    data = request.get_json(silent=True)
+    date_text = data.get("date") if isinstance(data, dict) else None
+    if not isinstance(date_text, str):
+        return jsonify({
+            "success": False,
+            "message": "Use a valid date in YYYY-MM-DD format.",
+        }), 400
+    try:
+        target_date = datetime.strptime(date_text, "%Y-%m-%d").date()
+    except ValueError:
+        return jsonify({
+            "success": False,
+            "message": "Use a valid date in YYYY-MM-DD format.",
+        }), 400
+    if target_date > datetime.now().date():
+        return jsonify({
+            "success": False,
+            "message": "Attendance cannot be uploaded for a future date.",
+        }), 400
+
+    try:
+        synced_count = upload_attendance_month(target_date.year, target_date.month)
+    except GoogleSheetsSyncError as error:
+        app.logger.exception("Manual Google Sheets attendance upload failed.")
+        return jsonify({
+            "success": False,
+            "message": f"Google Sheets upload failed: {error}",
+        }), 502
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Unable to update Google Sheets attendance sync status.")
+        return jsonify({
+            "success": False,
+            "message": "Attendance was not fully uploaded. Please try again.",
+        }), 500
+
+    month_name = target_date.strftime("%B %Y")
     return jsonify({
         "success": True,
         "message": (
-            f"{student_count} {student_label} marked {status} on {target_date} "
-            f"and uploaded to Google Sheets ({synced_count} record(s))."
+            f"Attendance for {month_name} uploaded to Google Sheets "
+            f"({synced_count} record(s) synced)."
         ),
     })
 

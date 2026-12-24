@@ -2,9 +2,11 @@
 
 import calendar
 from datetime import date, datetime, timedelta, timezone
+import threading
 
 import config
-from sqlalchemy import select
+from sqlalchemy import or_, select
+from sqlalchemy.exc import SQLAlchemyError
 
 from models.database import Attendance, AttendanceSheetSync, Student, db
 
@@ -433,8 +435,10 @@ def _write_monthly_values(service, spreadsheet_id, title, values):
         ) from error
 
 
-def sync_attendance_month(service, spreadsheet_id, gid, year, month):
-    """Rebuild one month tab from the current roster and attendance records."""
+def sync_attendance_month(
+    service, spreadsheet_id, gid, year, month, include_recent=False
+):
+    """Rebuild one month tab from the current roster and eligible local records."""
     headers = _monthly_headers(year, month)
     title = _ensure_month_worksheet(
         service, spreadsheet_id, gid, year, month, headers
@@ -442,19 +446,63 @@ def sync_attendance_month(service, spreadsheet_id, gid, year, month):
     month_start = date(year, month, 1)
     month_end = date(year, month, calendar.monthrange(year, month)[1])
     students = Student.query.order_by(Student.name, Student.roll_number).all()
-    attendances = (
-        Attendance.query.filter(
-            Attendance.date >= month_start,
-            Attendance.date <= month_end,
-        )
-        .order_by(Attendance.id)
-        .all()
+    eligible_before = datetime.utcnow() - timedelta(
+        seconds=config.GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS
     )
+    attendance_query = Attendance.query.filter(
+        Attendance.date >= month_start,
+        Attendance.date <= month_end,
+    )
+    if not include_recent:
+        attendance_query = attendance_query.outerjoin(
+            AttendanceSheetSync,
+            AttendanceSheetSync.attendance_id == Attendance.id,
+        ).filter(
+            or_(
+                Attendance.created_at <= eligible_before,
+                AttendanceSheetSync.synced_at.is_not(None),
+            )
+        )
+    attendances = attendance_query.order_by(Attendance.id).all()
     values = build_monthly_attendance_values(
         students, attendances, year, month
     )
     _write_monthly_values(service, spreadsheet_id, title, values)
     return len(students)
+
+
+def upload_attendance_month(year, month):
+    """Upload a month's attendance immediately, including recent records."""
+    settings = _settings()
+    if settings is None:
+        raise GoogleSheetsSyncError(
+            "Configure Google Sheets credentials and spreadsheet ID before uploading."
+        )
+
+    credentials_file, spreadsheet_id, gid = settings
+    service = _build_service(credentials_file)
+    enqueue_existing_attendance()
+    month_start = date(year, month, 1)
+    month_end = date(year, month, calendar.monthrange(year, month)[1])
+    sync_entries = (
+        AttendanceSheetSync.query.join(Attendance)
+        .filter(Attendance.date >= month_start, Attendance.date <= month_end)
+        .all()
+    )
+    sync_attendance_month(
+        service,
+        spreadsheet_id,
+        gid,
+        year,
+        month,
+        include_recent=True,
+    )
+
+    synced_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    for entry in sync_entries:
+        entry.synced_at = synced_at
+    db.session.commit()
+    return len(sync_entries)
 
 
 def sync_attendance_rows(service, spreadsheet_id, gid, records):
@@ -485,15 +533,15 @@ def enqueue_existing_attendance():
 def sync_pending_attendance():
     settings = _settings()
     if settings is None:
-        raise GoogleSheetsSyncError(
-            "Google Sheets is not configured. Set "
-            "GOOGLE_SHEETS_CREDENTIALS_FILE and "
-            "GOOGLE_SHEETS_SPREADSHEET_ID."
-        )
+        return 0
 
+    eligible_before = datetime.utcnow() - timedelta(
+        seconds=config.GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS
+    )
     pending = (
         AttendanceSheetSync.query.filter(AttendanceSheetSync.synced_at.is_(None))
         .join(Attendance)
+        .filter(Attendance.created_at <= eligible_before)
         .order_by(Attendance.id)
         .all()
     )
@@ -512,3 +560,59 @@ def sync_pending_attendance():
         entry.synced_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.session.commit()
     return len(pending)
+
+
+def start_attendance_sync_scheduler(app, interval_seconds=None):
+    """Start a background worker that syncs queued records after the delay."""
+    interval_seconds = (
+        config.GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS
+        if interval_seconds is None
+        else interval_seconds
+    )
+    if interval_seconds <= 0:
+        raise ValueError("The Google Sheets sync interval must be positive.")
+
+    scheduler_key = "attendance_sheet_sync_thread"
+    if scheduler_key in app.extensions:
+        return app.extensions[scheduler_key]
+
+    def run_scheduler():
+        last_report_date = None
+        while True:
+            threading.Event().wait(min(interval_seconds, 60))
+            today = date.today()
+            with app.app_context():
+                try:
+                    enqueue_existing_attendance()
+                    synced_count = sync_pending_attendance()
+                    if last_report_date != today:
+                        settings = _settings()
+                        if settings is not None:
+                            credentials_file, spreadsheet_id, gid = settings
+                            sync_attendance_month(
+                                _build_service(credentials_file),
+                                spreadsheet_id,
+                                gid,
+                                today.year,
+                                today.month,
+                            )
+                        last_report_date = today
+                except (GoogleSheetsSyncError, SQLAlchemyError):
+                    app.logger.exception(
+                        "Google Sheets attendance sync failed; records remain queued."
+                    )
+                    continue
+                if synced_count:
+                    app.logger.info(
+                        "Synced %s attendance record(s) to Google Sheets.",
+                        synced_count,
+                    )
+
+    worker = threading.Thread(
+        target=run_scheduler,
+        name="google-sheets-attendance-sync",
+        daemon=True,
+    )
+    app.extensions[scheduler_key] = worker
+    worker.start()
+    return worker
