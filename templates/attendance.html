@@ -306,13 +306,13 @@
 
     <div class="container">
         <div class="card">
-            <h2>Automatic Face + Voice Attendance</h2>
+            <h2>Automatic Face Attendance</h2>
             <p>
-                The camera will look for a registered student. When their face is recognized, the system will automatically record a short voice sample and submit attendance.
+                The camera looks for a registered student. If the face is recognized, attendance is marked immediately. Voice verification is used only when face recognition does not find the student.
             </p>
             <video id="video" autoplay playsinline muted></video>
-            <div class="status" id="status">Requesting camera and microphone access...</div>
-            <button id="enableDevicesButton" type="button" onclick="enableDevices()">Enable Camera & Microphone</button>
+            <div class="status" id="status">Requesting camera access...</div>
+            <button id="enableDevicesButton" type="button" onclick="enableDevices()">Enable Camera</button>
             <button id="retryButton" type="button" onclick="retryRecognition()" style="display:none;">Try Again</button>
             <button id="useVoiceButton" type="button" style="display:none;margin-left:10px;" onclick="useVoiceOnly()">Use Voice Only</button>
             <button id="backButton" type="button" style="display:none;margin-left:10px;" onclick="resetToCamera()">Back</button>
@@ -364,18 +364,16 @@
         async function enableDevices() {
             const button = document.getElementById("enableDevicesButton");
             button.disabled = true;
-            statusEl.textContent = "Allow camera and microphone in the Chrome prompt...";
+            statusEl.textContent = "Allow camera in the Chrome prompt...";
             try {
-                const stream = await AttendanceMedia.requestBoth();
-                const audioTracks = stream.getAudioTracks();
-                audioTracks.forEach(track => track.stop());
+                const stream = await getMedia({ video: true });
                 video.srcObject = stream;
                 button.style.display = "none";
-                statusEl.textContent = "Camera and microphone ready. Looking for a registered student...";
+                statusEl.textContent = "Camera ready. Looking for a registered student...";
                 startRecognition();
             } catch (error) {
                 button.disabled = false;
-                statusEl.textContent = `⚠️ ${AttendanceMedia.describe(error, "Camera and microphone")}`;
+                statusEl.textContent = `⚠️ ${AttendanceMedia.describe(error, "Camera")}`;
                 retryButton.style.display = "inline-block";
                 console.error("Device permission request failed:", error);
             }
@@ -554,9 +552,9 @@
                     }
                     recognizedStudent = data.student;
                     clearInterval(recognitionInterval);
-                    statusEl.textContent = `✅ Recognized ${data.student.name}. Recording voice for attendance...`;
-                    // keep camera running so preview remains visible
-                    await recordVoiceAndSubmit();
+                    statusEl.textContent = `✅ Face recognized: ${data.student.name}. Marking attendance...`;
+                    attendanceInProgress = true;
+                    await submitFaceFallback();
                 } else if (data.ambiguous) {
                     clearInterval(recognitionInterval);
                     statusEl.textContent = data.message;

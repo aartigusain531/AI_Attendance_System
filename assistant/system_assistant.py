@@ -69,18 +69,20 @@ _ANSWERS = (
     ),
     (
         ("voice", "audio"),
-        "The admin camera attendance flow asks for a short voice sample after "
-        "face recognition. The student needs a usable voice sample saved during "
-        "registration. Check microphone permission, reduce background noise, and "
-        "try again. Teacher photo attendance does not use this camera-and-voice flow.",
+        "A recognized face is marked by attendance immediately, so the normal "
+        "face-success flow does not ask for voice. Voice verification is used only "
+        "when face recognition cannot identify the student. The student needs a "
+        "usable voice sample saved during registration. Teacher photo attendance "
+        "does not use the camera-and-voice flow.",
     ),
     (
         (
             "how attendance works", "how attendance work", "mark attendance",
             "take attendance", "attendance process",
         ),
-        "Admins select a grade and use Start Attendance with camera and "
-        "microphone verification. Teachers sign in, select an assigned grade, "
+        "Admins select a grade and use Start Attendance with face recognition; "
+        "voice is requested only as a fallback when face recognition fails. "
+        "Teachers sign in, select an assigned grade, "
         "and can upload one or more student photos from the dashboard. Successful "
         "checks create attendance records for that grade and date.",
     ),
