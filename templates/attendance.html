@@ -152,6 +152,30 @@
         .upload-results:empty {
             display: none;
         }
+        .attendance-alert {
+            width: min(420px, calc(100% - 40px));
+            border: 1px solid var(--attendance-border);
+            border-radius: 16px;
+            padding: 24px;
+            color: var(--attendance-ink);
+            box-shadow: 0 18px 48px rgba(34, 52, 40, 0.2);
+        }
+        .attendance-alert::backdrop {
+            background: rgba(20, 32, 24, 0.55);
+        }
+        .attendance-alert h2 {
+            margin: 0 0 12px;
+        }
+        .attendance-alert p {
+            color: var(--attendance-muted);
+            line-height: 1.5;
+        }
+        .attendance-alert form {
+            display: flex;
+            gap: 10px;
+            justify-content: flex-end;
+            flex-wrap: wrap;
+        }
     </style>
 </head>
 <body class="app-page">
@@ -296,7 +320,13 @@
             <audio id="audioPlayer" controls></audio>
         </div>
     </div>
-
+    <dialog id="multipleFacesDialog" class="attendance-alert" aria-labelledby="multipleFacesTitle" aria-describedby="multipleFacesMessage">
+        <h2 id="multipleFacesTitle">Multiple people detected</h2>
+        <p id="multipleFacesMessage">Please make sure only one person is in view before continuing attendance.</p>
+        <form method="dialog">
+            <button type="submit">OK</button>
+        </form>
+    </dialog>
     <script>
         const video = document.getElementById("video");
         const statusEl = document.getElementById("status");
@@ -304,6 +334,8 @@
         const useVoiceButton = document.getElementById("useVoiceButton");
         const audioPlayer = document.getElementById("audioPlayer");
         const overrideButton = document.getElementById('overrideButton');
+        const multipleFacesDialog = document.getElementById("multipleFacesDialog");
+        const multipleFacesMessage = document.getElementById("multipleFacesMessage");
 
         let recognitionInterval;
         let currentlyRecognizing = false;
@@ -529,9 +561,12 @@
                     clearInterval(recognitionInterval);
                     statusEl.textContent = data.message;
                     retryButton.style.display = "inline-block";
+                    multipleFacesMessage.textContent = data.message
+                        || "Please make sure only one person is in view before continuing attendance.";
+                    multipleFacesDialog.showModal();
                 } else {
-                    statusEl.textContent = "🔎 Face not recognized. Trying voice fallback...";
                     clearInterval(recognitionInterval);
+                    statusEl.textContent = "Face not recognized. Switching to voice recognition...";
                     await recordVoiceFallback();
                 }
             } catch (err) {

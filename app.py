@@ -82,6 +82,7 @@ from assistant.system_assistant import (
     answer_system_question,
     is_teacher_count_question,
     is_teacher_list_question,
+    normalize_system_question,
 )
 
 # ==========================================
@@ -866,6 +867,7 @@ def system_assistant_api():
         return jsonify({"success": False, "message": "Please enter a question."}), 400
     if len(question) > 300:
         return jsonify({"success": False, "message": "Please keep your question under 300 characters."}), 400
+    question = normalize_system_question(question)
 
     teacher_count_question = is_teacher_count_question(question)
     if teacher_count_question or is_teacher_list_question(question):
