@@ -141,13 +141,12 @@ SMTP_SERVER = os.getenv("SMTP_SERVER", "")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
 ```
 
-Voice matching is used as a fallback only when face recognition does not
-identify the student. A confirmed face match marks attendance immediately and
-does not require a voice recording. The voice-only fallback uses a conservative
-similarity cutoff and requires the top student match to be clearly ahead of the
-next candidate. Adjust these settings only after validating with fresh
-recordings from enrolled and unenrolled speakers; stricter settings may require
-retries or manual review.
+Voice-only matching uses a conservative similarity cutoff and requires the top
+student match to be clearly ahead of the next candidate. When face recognition
+has already identified a student, voice verification compares only with that
+student's recordings and uses `VOICE_FACE_MATCH_THRESHOLD`. Adjust these
+settings only after validating with fresh recordings from enrolled and
+unenrolled speakers; stricter settings may require retries or manual review.
 
 ### Google Sheets attendance sync
 
@@ -193,7 +192,7 @@ Selected Leave checkboxes are saved before the upload.
 - `GET /admin/teachers` - Create teacher accounts and assign multiple grades
 - `GET /logout` - Logout
 - `GET /dashboard` - Dashboard for the selected grade
-- Teachers can mark attendance from the dashboard by uploading one photo or a bulk selection; recognized faces are limited to the selected grade. Admin attendance uses face recognition first and voice only as a fallback.
+- Teachers can mark attendance from the dashboard by uploading one photo or a bulk selection; recognized faces are limited to the selected grade. Admin attendance remains camera and microphone based.
 
 The only administrator username is `admin`; other administrator accounts are removed during database initialization and when `setup_admin.py` is run. Admin credentials work only on `/login`. Admins can create teacher accounts from **Manage Teachers**, assign one or more grades, update assignments later, and delete teacher accounts. Teacher accounts are stored separately and their credentials work only on `/teacher-login`, where teachers can select only grades assigned to their account.
 

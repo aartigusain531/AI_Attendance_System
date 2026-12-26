@@ -40,12 +40,6 @@ _NON_NAME_TOKENS = {
     "registered", "roll", "show",
     "student", "students", "status", "today", "total", "who", "yesterday",
 }
-_STUDENT_LIST_TERMS = (
-    "all students", "list students", "student list", "show students",
-    "student name", "name of student", "names of students",
-    "names of the students", "name those students", "names of those students",
-    "who are the students",
-)
 
 _LIVE_ATTENDANCE_TERMS = (
     "who is present", "who are present", "who was present", "who were present",
@@ -54,9 +48,8 @@ _LIVE_ATTENDANCE_TERMS = (
     "which students are present", "which students were present",
     "which students are absent", "which students were absent",
     "which students are on leave", "students on leave", "leave list",
-    *_STUDENT_LIST_TERMS,
-    "attendance history", "attendance records",
-    "attendance record", "how many student", "is present", "are present",
+    "list students", "student list", "attendance history", "attendance records",
+    "attendance record", "how many students", "is present", "are present",
     "is absent", "are absent", "roll number",
 )
 _ROLL_LIST_PATTERN = re.compile(
@@ -631,7 +624,9 @@ def answer_attendance_question(question, grade: str | None):
             )
     elif any(
         term in question.casefold()
-        for term in _STUDENT_LIST_TERMS
+        for term in (
+            "all students", "list students", "student list", "show students",
+        )
     ) or attendance_records_requested:
         message = (
             attendance_record_message()

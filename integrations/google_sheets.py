@@ -105,6 +105,7 @@ def build_monthly_attendance_values(students, attendances, year, month, today=No
         elif status == "absent":
             absent_dates.setdefault(record.student_id, set()).add(record.date)
 
+    last_absence_day = min(month_end, today - timedelta(days=1))
     values = [headers]
     for serial_number, student in enumerate(students, start=1):
         registration_date = (
@@ -140,13 +141,15 @@ def build_monthly_attendance_values(students, attendances, year, month, today=No
                 day_cells.append("A")
             elif not is_workday:
                 day_cells.append("")
+            elif current_date == today:
+                day_cells.append("")
             else:
                 day_cells.append("A")
 
             is_explicit_absence = current_date in student_absent_dates
             is_inferred_absence = (
                 is_workday
-                and current_date <= today
+                and current_date <= last_absence_day
                 and current_date not in student_present_dates
                 and current_date not in student_leave_dates
             )
@@ -542,26 +545,17 @@ def sync_pending_attendance():
         .order_by(Attendance.id)
         .all()
     )
-
-    credentials_file, spreadsheet_id, gid = settings
-    service = _build_service(credentials_file)
-    today = date.today()
-    pending_records = [entry.attendance for entry in pending]
-    pending_months = {
-        (record.date.year, record.date.month)
-        for record in pending_records
-    }
-
-    if pending_records:
-        sync_attendance_rows(service, spreadsheet_id, gid, pending_records)
-    if (today.year, today.month) not in pending_months:
-        sync_attendance_month(
-            service, spreadsheet_id, gid, today.year, today.month
-        )
-
     if not pending:
         return 0
 
+    credentials_file, spreadsheet_id, gid = settings
+    service = _build_service(credentials_file)
+    sync_attendance_rows(
+        service,
+        spreadsheet_id,
+        gid,
+        [entry.attendance for entry in pending],
+    )
     for entry in pending:
         entry.synced_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.session.commit()

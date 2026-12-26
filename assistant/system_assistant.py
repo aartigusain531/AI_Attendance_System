@@ -1,13 +1,11 @@
 """Local help for setup, use, and troubleshooting of the attendance system."""
 
-from difflib import get_close_matches
 import re
 
 from assistant.attendance_assistant import get_general_answer
 
 
 def is_teacher_count_question(question):
-    question = normalize_system_question(question)
     return re.search(
         r"\b(?:how many|number of|count of|total(?: number of)?)\s+"
         r"(?:the\s+)?teachers?\b|\bteachers?\s+count\b",
@@ -17,7 +15,6 @@ def is_teacher_count_question(question):
 
 
 def is_teacher_list_question(question):
-    question = normalize_system_question(question)
     return re.search(
         r"\bteachers?\s+(?:names?|details|information|info)\b|"
         r"\b(?:who are|list|show)\s+(?:the\s+)?teachers?\b|"
@@ -69,20 +66,18 @@ _ANSWERS = (
     ),
     (
         ("voice", "audio"),
-        "A recognized face is marked by attendance immediately, so the normal "
-        "face-success flow does not ask for voice. Voice verification is used only "
-        "when face recognition cannot identify the student. The student needs a "
-        "usable voice sample saved during registration. Teacher photo attendance "
-        "does not use the camera-and-voice flow.",
+        "The admin camera attendance flow asks for a short voice sample after "
+        "face recognition. The student needs a usable voice sample saved during "
+        "registration. Check microphone permission, reduce background noise, and "
+        "try again. Teacher photo attendance does not use this camera-and-voice flow.",
     ),
     (
         (
             "how attendance works", "how attendance work", "mark attendance",
             "take attendance", "attendance process",
         ),
-        "Admins select a grade and use Start Attendance with face recognition; "
-        "voice is requested only as a fallback when face recognition fails. "
-        "Teachers sign in, select an assigned grade, "
+        "Admins select a grade and use Start Attendance with camera and "
+        "microphone verification. Teachers sign in, select an assigned grade, "
         "and can upload one or more student photos from the dashboard. Successful "
         "checks create attendance records for that grade and date.",
     ),
@@ -146,50 +141,8 @@ _ANSWERS = (
     ),
 )
 
-_QUESTION_ALIASES = {
-    "attendace": "attendance",
-    "attendence": "attendance",
-    "attendances": "attendance",
-    "camra": "camera",
-    "recoganise": "recognition",
-    "recognise": "recognition",
-    "recognized": "recognition",
-    "recognised": "recognition",
-    "recognize": "recognition",
-    "techer": "teacher",
-    "teechers": "teachers",
-    "wat": "what",
-    "wht": "what",
-}
-_INTENT_WORDS = {
-    word
-    for keywords, _answer in _ANSWERS
-    for keyword in keywords
-    for word in re.findall(r"[a-z]+", keyword)
-}
-_INTENT_WORDS.update({
-    "account", "accounts", "are", "can", "do", "does", "how", "is",
-    "many", "number", "of", "the", "there", "what", "who",
-})
-_INTENT_WORDS = tuple(sorted(_INTENT_WORDS))
-
-
-def normalize_system_question(question):
-    """Normalize common spelling errors for intent matching without displaying edits."""
-    def normalize_word(match):
-        word = match.group(0)
-        if word in _QUESTION_ALIASES:
-            return _QUESTION_ALIASES[word]
-        if len(word) < 4 or word in _INTENT_WORDS:
-            return word
-        matches = get_close_matches(word, _INTENT_WORDS, n=1, cutoff=0.84)
-        return matches[0] if matches and abs(len(matches[0]) - len(word)) <= 2 else word
-
-    return re.sub(r"[a-z]+", normalize_word, question.casefold())
-
 
 def answer_system_question(question):
-    question = normalize_system_question(question)
     general_answer = get_general_answer(question)
     if general_answer:
         return general_answer

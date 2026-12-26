@@ -1,7 +1,6 @@
 import pytest
 
 from assistant.system_assistant import (
-    answer_system_question,
     is_teacher_count_question,
     is_teacher_list_question,
 )
@@ -46,13 +45,3 @@ def test_teacher_name_and_detail_questions_are_recognized(question):
 
 def test_general_teacher_access_question_is_not_a_teacher_list_question():
     assert not is_teacher_list_question("How do teachers log in?")
-
-
-def test_system_assistant_understands_common_spelling_errors():
-    answer = answer_system_question("How can I take attendace?")
-
-    assert "Start Attendance" in answer
-
-
-def test_teacher_question_matching_tolerates_a_spelling_error():
-    assert is_teacher_count_question("How many techer accounts are there?")

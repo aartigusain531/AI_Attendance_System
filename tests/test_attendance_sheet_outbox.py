@@ -123,10 +123,6 @@ def test_sync_waits_until_attendance_is_at_least_30_minutes_old(
     monkeypatch.setattr("integrations.google_sheets._build_service", lambda _: object())
     uploaded_ids = []
     monkeypatch.setattr(
-        "integrations.google_sheets.sync_attendance_month",
-        lambda *args: None,
-    )
-    monkeypatch.setattr(
         "integrations.google_sheets.sync_attendance_rows",
         lambda service, spreadsheet_id, gid, records: (
             uploaded_ids.extend(record.id for record in records) or len(records)
@@ -167,28 +163,6 @@ def test_manual_month_upload_requires_google_sheets_configuration(attendance_app
         GoogleSheetsSyncError, match="Configure Google Sheets"
     ):
         upload_attendance_month(date.today().year, date.today().month)
-
-
-def test_manual_sync_refreshes_current_month_without_pending_records(
-    attendance_app, monkeypatch
-):
-    app, _student_id = attendance_app
-    monkeypatch.setattr(config, "GOOGLE_SHEETS_CREDENTIALS_FILE", "service-account.json")
-    monkeypatch.setattr(config, "GOOGLE_SHEETS_SPREADSHEET_ID", "spreadsheet-id")
-    monkeypatch.setattr("integrations.google_sheets._build_service", lambda _: object())
-    refreshes = []
-    monkeypatch.setattr(
-        "integrations.google_sheets.sync_attendance_month",
-        lambda service, spreadsheet_id, gid, year, month: refreshes.append(
-            (year, month)
-        ),
-    )
-
-    with app.app_context():
-        assert sync_pending_attendance() == 0
-
-    today = date.today()
-    assert refreshes == [(today.year, today.month)]
 
 
 def test_existing_attendance_is_enqueued_only_once(attendance_app, monkeypatch):
