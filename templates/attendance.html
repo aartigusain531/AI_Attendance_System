@@ -292,7 +292,7 @@
             <button id="retryButton" type="button" onclick="retryRecognition()" style="display:none;">Try Again</button>
             <button id="useVoiceButton" type="button" style="display:none;margin-left:10px;" onclick="useVoiceOnly()">Use Voice Only</button>
             <button id="backButton" type="button" style="display:none;margin-left:10px;" onclick="resetToCamera()">Back</button>
-            <button id="overrideButton" type="button" style="display:none;margin-left:10px;" onclick="markPresentAnyway()">Mark Present Anyway</button>
+            <button id="overrideButton" type="button" style="display:none;margin-left:10px;" onclick="markPresentAnyway()">Manually Mark Candidate Present</button>
             <audio id="audioPlayer" controls></audio>
         </div>
     </div>
@@ -645,6 +645,8 @@
         }
 
         async function submitVoiceFallback(voiceData) {
+            overrideButton.style.display = "none";
+            delete overrideButton.dataset.roll;
             statusEl.textContent = "📤 Submitting fallback voice sample...";
             try {
                 const response = await fetch("/api/recognize_voice", {
@@ -655,6 +657,8 @@
                 const result = await response.json();
 
                 if (result.recognized) {
+                    overrideButton.style.display = "none";
+                    delete overrideButton.dataset.roll;
                     const pct = result.score? (Number(result.score)*100).toFixed(1) + '%':'?';
                     statusEl.textContent = `✅ Voice matched ${result.student.name}. Similarity: ${pct}. ${result.message || "Attendance recorded."}`;
                     resumeContinuousRecognition(statusEl.textContent, result.student.roll_number);
@@ -666,7 +670,7 @@
                         const bm = await fetch('/api/voice_best_match', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({voice: voiceData})});
                         const jb = await bm.json();
                         if (jb.matched && jb.student){
-                            statusEl.textContent += ` Closest: ${jb.student.name} (${jb.student.roll_number}) — ${(Number(jb.score)*100).toFixed(1)}% similarity`;
+                            statusEl.textContent += ` Best candidate only (not voice-verified): ${jb.student.name} (${jb.student.roll_number}) — ${(Number(jb.score)*100).toFixed(1)}% similarity; this score is not a probability.`;
                             overrideButton.style.display = 'inline-block';
                             overrideButton.dataset.roll = jb.student.roll_number;
                         }
@@ -690,7 +694,7 @@
                 const res = await fetch('/api/mark_attendance_override', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({roll_number: roll})});
                 const js = await res.json();
                 if (js.success){
-                    statusEl.textContent = `✅ Attendance forced for ${roll}.`;
+                    statusEl.textContent = `✅ Attendance manually marked for ${roll}.`;
                     resumeContinuousRecognition(statusEl.textContent, roll);
                 } else {
                     statusEl.textContent = `⚠️ ${js.message || 'Unable to force attendance'}`;
