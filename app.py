@@ -822,7 +822,14 @@ def dashboard():
         today_attendance=today_attendance,
         students=students,
         attendance=attendance,
-        teacher_grade=teacher_grade
+        teacher_grade=teacher_grade,
+        google_sheet_url=(
+            "https://docs.google.com/spreadsheets/d/"
+            f"{config.GOOGLE_SHEETS_SPREADSHEET_ID}/edit"
+            f"#gid={config.GOOGLE_SHEETS_GID}"
+            if config.GOOGLE_SHEETS_SPREADSHEET_ID
+            else None
+        ),
     )
 
 

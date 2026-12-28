@@ -15,11 +15,13 @@ def test_monthly_table_marks_weekdays_and_calculates_totals():
         SimpleNamespace(
             id=1,
             name="Student One",
+            roll_number="1",
             registered_on=datetime(2026, 3, 4),
         ),
         SimpleNamespace(
             id=2,
             name="Student Two",
+            roll_number="2",
             registered_on=datetime(2026, 3, 9),
         ),
     ]
@@ -50,26 +52,53 @@ def test_monthly_table_marks_weekdays_and_calculates_totals():
     )
 
     assert values[0] == [
-        "S. No.",
+        "Roll Number",
         "Student Name",
-        *(str(day) for day in range(1, 32)),
+        *(
+            "Sunday" if date(2026, 3, day).weekday() == 6 else str(day)
+            for day in range(1, 32)
+        ),
         "Total day Present",
         "Total day Leave",
         "Total day Absent",
     ]
     first_student = values[1]
-    assert first_student[2:12] == ["", "", "", "P", "L", "A", "", "", "A", "P"]
-    assert first_student[-3:] == [2, 1, 2]
+    assert first_student[:2] == ["1", "Student One"]
+    assert first_student[2:12] == ["", "", "", "P", "L", "A", "", "A", "A", "P"]
+    assert first_student[-3:] == [2, 1, 3]
     second_student = values[2]
-    assert second_student[2:12] == ["", "", "", "", "", "", "", "", "A", ""]
-    assert second_student[-3:] == [0, 0, 1]
+    assert second_student[:2] == ["2", "Student Two"]
+    assert second_student[2:12] == ["", "", "", "", "", "", "", "", "A", "A"]
+    assert second_student[-3:] == [0, 0, 2]
+
+
+def test_monthly_table_lists_students_in_roll_number_order():
+    students = [
+        SimpleNamespace(id=1, name="Ten", roll_number="10", registered_on=None),
+        SimpleNamespace(id=2, name="Two", roll_number="2", registered_on=None),
+        SimpleNamespace(id=3, name="Eight", roll_number="08", registered_on=None),
+        SimpleNamespace(id=4, name="Alpha", roll_number="A1", registered_on=None),
+    ]
+
+    values = build_monthly_attendance_values(
+        students,
+        [],
+        2026,
+        3,
+        today=date(2026, 3, 10),
+    )
+
+    assert [row[0] for row in values[1:]] == ["2", "08", "10", "A1"]
 
 
 def test_month_headers_follow_month_length():
     assert _monthly_headers(2026, 2) == [
-        "S. No.",
+        "Roll Number",
         "Student Name",
-        *(str(day) for day in range(1, 29)),
+        *(
+            "Sunday" if date(2026, 2, day).weekday() == 6 else str(day)
+            for day in range(1, 29)
+        ),
         "Total day Present",
         "Total day Leave",
         "Total day Absent",
@@ -134,6 +163,24 @@ def test_month_table_formats_header_present_and_absent_cells():
         "green": 79 / 255,
         "blue": 57 / 255,
     }
+    sunday_header_formats = [
+        request["repeatCell"]
+        for request in requests
+        if "repeatCell" in request
+        and request["repeatCell"]["cell"].get("userEnteredFormat", {}).get(
+            "textRotation"
+        )
+    ]
+    assert [
+        formatting["range"]["startColumnIndex"]
+        for formatting in sunday_header_formats
+    ] == [3, 10, 17, 24, 31]
+    assert all(
+        formatting["cell"]["userEnteredFormat"]["textRotation"] == {
+            "angle": 0,
+        }
+        for formatting in sunday_header_formats
+    )
 
     conditional_rules = [
         request["addConditionalFormatRule"]["rule"]
@@ -150,6 +197,7 @@ def test_month_table_counts_explicit_weekend_absence():
     student = SimpleNamespace(
         id=1,
         name="Student One",
+        roll_number="1",
         registered_on=datetime(2026, 3, 1),
     )
     attendances = [
@@ -176,4 +224,5 @@ def test_month_table_counts_explicit_weekend_absence():
     row = values[1]
     assert row[2 + 6] == "A"
     assert row[2 + 7] == "L"
-    assert row[-3:] == [0, 1, 7]
+    assert row[2] == "A"
+    assert row[-3:] == [0, 1, 9]

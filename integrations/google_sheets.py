@@ -8,7 +8,13 @@ import config
 from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from models.database import Attendance, AttendanceSheetSync, Student, db
+from models.database import (
+    Attendance,
+    AttendanceSheetSync,
+    Student,
+    db,
+    student_roll_number_key,
+)
 
 
 class GoogleSheetsSyncError(RuntimeError):
@@ -76,9 +82,12 @@ def _spreadsheet_sheets(service, spreadsheet_id):
 def _monthly_headers(year, month):
     month_days = calendar.monthrange(year, month)[1]
     return [
-        "S. No.",
+        "Roll Number",
         "Student Name",
-        *(str(day) for day in range(1, month_days + 1)),
+        *(
+            "Sunday" if date(year, month, day).weekday() == 6 else str(day)
+            for day in range(1, month_days + 1)
+        ),
         "Total day Present",
         "Total day Leave",
         "Total day Absent",
@@ -105,9 +114,9 @@ def build_monthly_attendance_values(students, attendances, year, month, today=No
         elif status == "absent":
             absent_dates.setdefault(record.student_id, set()).add(record.date)
 
-    last_absence_day = min(month_end, today - timedelta(days=1))
+    last_absence_day = min(month_end, today)
     values = [headers]
-    for serial_number, student in enumerate(students, start=1):
+    for student in sorted(students, key=student_roll_number_key):
         registration_date = (
             student.registered_on.date()
             if student.registered_on
@@ -123,7 +132,7 @@ def build_monthly_attendance_values(students, attendances, year, month, today=No
         absent_count = 0
         for day in range(1, month_end.day + 1):
             current_date = date(year, month, day)
-            is_workday = current_date.weekday() < 5
+            is_workday = current_date.weekday() != 5 or current_date == today
             is_present = current_date in student_present_dates
             is_leave = current_date in student_leave_dates
             if is_present and active_start <= current_date <= today:
@@ -140,8 +149,6 @@ def build_monthly_attendance_values(students, attendances, year, month, today=No
             elif current_date in student_absent_dates:
                 day_cells.append("A")
             elif not is_workday:
-                day_cells.append("")
-            elif current_date == today:
                 day_cells.append("")
             else:
                 day_cells.append("A")
@@ -160,7 +167,7 @@ def build_monthly_attendance_values(students, attendances, year, month, today=No
                 absent_count += 1
 
         values.append([
-            serial_number,
+            student.roll_number,
             student.name,
             *day_cells,
             present_count,
@@ -425,6 +432,28 @@ def _write_monthly_values(service, spreadsheet_id, title, values):
                     }
                 },
             ]
+            for column_index, header in enumerate(
+                values[0][day_start_column:day_end_column],
+                start=day_start_column,
+            ):
+                if header == "Sunday":
+                    requests.append({
+                        "repeatCell": {
+                            "range": {
+                                "sheetId": sheet_id,
+                                "startRowIndex": 0,
+                                "endRowIndex": 1,
+                                "startColumnIndex": column_index,
+                                "endColumnIndex": column_index + 1,
+                            },
+                            "cell": {
+                                "userEnteredFormat": {
+                                    "textRotation": {"angle": 0},
+                                }
+                            },
+                            "fields": "userEnteredFormat.textRotation",
+                        }
+                    })
             service.spreadsheets().batchUpdate(
                 spreadsheetId=spreadsheet_id,
                 body={"requests": requests},
@@ -445,7 +474,7 @@ def sync_attendance_month(
     )
     month_start = date(year, month, 1)
     month_end = date(year, month, calendar.monthrange(year, month)[1])
-    students = Student.query.order_by(Student.name, Student.roll_number).all()
+    students = Student.query.all()
     eligible_before = datetime.utcnow() - timedelta(
         seconds=config.GOOGLE_SHEETS_SYNC_INTERVAL_SECONDS
     )
