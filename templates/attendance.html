@@ -584,9 +584,9 @@
             if (attendanceInProgress) {
                 return;
             }
-            const sampleDurationMs = 15000;
+            const sampleDurationMs = 8000;
             attendanceInProgress = true;
-            statusEl.textContent = "🎤 Speak clearly for 15 seconds for voice fallback verification...";
+            statusEl.textContent = "🎤 Speak clearly for 8 seconds for voice fallback verification...";
 
             try {
                 stopActiveAudioStream();

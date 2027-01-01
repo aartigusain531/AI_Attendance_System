@@ -448,9 +448,7 @@ def match_voice(voice_bytes, eligible_rolls=None, threshold=None):
     best_roll, best_score = matches[0]
     if threshold is None:
         threshold = config.VOICE_MATCH_THRESHOLD
-    margin = config.VOICE_MATCH_MARGIN
-    score_gap = best_score - matches[1][1] if len(matches) > 1 else float("inf")
-    if best_score < threshold or score_gap < margin:
+    if best_score < threshold:
         return None, None
 
     return best_roll, best_score
@@ -1658,14 +1656,14 @@ def recognize_voice():
         }), 503
 
     roll_number, score = matches[0]
-    margin = matches[0][1] - matches[1][1] if len(matches) > 1 else float("inf")
-    if (
-        score < config.VOICE_MATCH_THRESHOLD
-        or margin < config.VOICE_MATCH_MARGIN
-    ):
+    if score < config.VOICE_MATCH_THRESHOLD:
         return jsonify({
             "recognized": False,
-            "message": "Voice match was not confident enough. Please try again.",
+            "message": (
+                f"Voice similarity was below the "
+                f"{config.VOICE_MATCH_THRESHOLD:.0%} attendance threshold. "
+                "Please try again."
+            ),
             "score": score,
         })
 

@@ -84,8 +84,7 @@ VOICE_MODEL_CACHE_DIR = os.getenv(
     "VOICE_MODEL_CACHE_DIR",
     os.path.join(DATASET_FOLDER, ".voice_model_cache"),
 )
-VOICE_MATCH_THRESHOLD = float(os.getenv("VOICE_MATCH_THRESHOLD", "0.28"))
-VOICE_MATCH_MARGIN = float(os.getenv("VOICE_MATCH_MARGIN", "0.02"))
+VOICE_MATCH_THRESHOLD = float(os.getenv("VOICE_MATCH_THRESHOLD", "0.60"))
 VOICE_FACE_MATCH_THRESHOLD = float(os.getenv("VOICE_FACE_MATCH_THRESHOLD", "0.28"))
 
 # ==============================

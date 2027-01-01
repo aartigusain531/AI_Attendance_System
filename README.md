@@ -136,8 +136,7 @@ MODEL_TYPE = "hog"  # Use "cnn" for GPU
 
 # Voice Recognition
 SAMPLE_RATE = 16000
-VOICE_MATCH_THRESHOLD = 0.28
-VOICE_MATCH_MARGIN = 0.02
+VOICE_MATCH_THRESHOLD = 0.60
 VOICE_FACE_MATCH_THRESHOLD = 0.28
 
 # SMTP (Email)
@@ -145,11 +144,10 @@ SMTP_SERVER = os.getenv("SMTP_SERVER", "")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
 ```
 
-Face recognition is the primary attendance check. Voice is recorded for 15
-seconds and used only when face recognition cannot identify a student. Voice
-matching requires the best cosine-similarity score to pass
-`VOICE_MATCH_THRESHOLD` and to beat the next candidate by
-`VOICE_MATCH_MARGIN`. These scores are similarities, not probabilities.
+Face recognition is the primary attendance check. When face recognition cannot
+identify a student, voice fallback records for 8 seconds. By default,
+voice-only attendance marks the top match when its cosine-similarity score is
+at least 0.60 (60%). These scores are similarities, not probabilities.
 
 ### Voice enrollment and model preparation
 
@@ -170,11 +168,10 @@ and are re-embedded. The registration form accepts up to five separate
 15-second samples and requires at least three when adding or replacing voice
 recordings. Record different phrases in separate takes.
 
-The current fallback thresholds were checked using leave-one-recording-out
-comparisons for the four students with multiple existing recordings. That small
-check does not measure false acceptance for unregistered speakers. Collect
-several samples per student and validate with separate enrolled and
-unenrolled-speaker recordings before changing the thresholds.
+Earlier fallback-threshold checks used leave-one-recording-out comparisons for
+only four students with multiple existing recordings and did not measure false
+acceptance for unregistered speakers. Validate the 60% threshold with separate
+enrolled and unenrolled-speaker recordings before relying on it.
 
 The model is trained on VoxCeleb; its published license is Creative Commons
 Attribution 4.0. See the
