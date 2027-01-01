@@ -34,7 +34,6 @@ import cv2
 import numpy as np
 import face_recognition
 from scipy.io import wavfile
-from scipy.fftpack import dct
 import json
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -50,6 +49,12 @@ import config
 # Load trained face encodings for recognition
 from models.face import known_face_encodings, known_face_names, load_face_encodings
 from models.train_face import train_faces
+from models.voice_embeddings import (
+    MODEL_REVISION,
+    VoiceModelUnavailable,
+    decode_voice_data_url,
+    extract_voice_embedding,
+)
 
 # Import Database
 from models.database import (
@@ -233,39 +238,6 @@ def resample_audio(audio, orig_sr, target_sr):
     )
 
 
-def hz_to_mel(freq):
-    return 2595.0 * np.log10(1.0 + freq / 700.0)
-
-
-def mel_to_hz(mel):
-    return 700.0 * (10.0**(mel / 2595.0) - 1.0)
-
-
-def mel_filterbank(n_fft_bins, n_mels, sample_rate, fmin=0.0, fmax=None):
-    if fmax is None:
-        fmax = sample_rate / 2.0
-
-    mel_points = np.linspace(hz_to_mel(fmin), hz_to_mel(fmax), n_mels + 2)
-    hz_points = mel_to_hz(mel_points)
-    bin_points = np.floor((n_fft_bins - 1) * hz_points / sample_rate).astype(int)
-
-    filter_bank = np.zeros((n_mels, n_fft_bins), dtype=np.float32)
-    for m in range(1, n_mels + 1):
-        left = bin_points[m - 1]
-        center = bin_points[m]
-        right = bin_points[m + 1]
-
-        if left == center or center == right:
-            continue
-
-        for k in range(left, center):
-            filter_bank[m - 1, k] = (k - left) / (center - left)
-        for k in range(center, right):
-            filter_bank[m - 1, k] = (right - k) / (right - center)
-
-    return filter_bank
-
-
 def generate_otp(length=6):
     return str(random.randint(10 ** (length - 1), (10 ** length) - 1)).zfill(length)
 
@@ -317,103 +289,159 @@ def verify_otp(email_address, otp):
     return True
 
 
-def voice_features(audio, sample_rate, length_seconds=15, n_mels=40, n_coefficients=20):
-    if audio is None or sample_rate <= 0 or np.size(audio) == 0:
-        return None
-    audio = normalize_audio(audio)
-    if len(audio) < int(sample_rate * 0.025):
-        return None
+def _voice_sample_paths():
+    supported_extensions = {".wav", ".webm", ".ogg", ".mp4"}
+    try:
+        filenames = sorted(os.listdir(config.VOICE_DATASET))
+    except FileNotFoundError:
+        return []
+    return [
+        os.path.join(config.VOICE_DATASET, filename)
+        for filename in filenames
+        if os.path.splitext(filename)[1].lower() in supported_extensions
+        and os.path.isfile(os.path.join(config.VOICE_DATASET, filename))
+    ]
 
-    target_samples = int(sample_rate * length_seconds)
-    audio = audio[:target_samples]
-    win_length = int(sample_rate * 0.025)
-    hop_length = int(sample_rate * 0.010)
-    n_fft = 512
-    frames = np.lib.stride_tricks.sliding_window_view(audio, win_length)[::hop_length]
-    frames = frames * np.hanning(win_length)
 
-    frame_energy = np.sqrt(np.mean(frames**2, axis=1))
-    active_frames = frame_energy > max(float(frame_energy.max()) * 0.05, 0.01)
-    if not np.any(active_frames):
-        return None
+def _voice_roll_number(filename):
+    base_name = os.path.splitext(os.path.basename(filename))[0]
+    prefix, separator, suffix = base_name.rpartition("_")
+    return prefix if separator and suffix.isdigit() else base_name
 
-    spectrum = np.abs(np.fft.rfft(frames, n=n_fft, axis=1)) ** 2
-    mel_bank = mel_filterbank(
-        spectrum.shape[1],
-        n_mels,
-        sample_rate,
-        fmin=80.0,
-        fmax=min(7600.0, sample_rate / 2.0),
+
+def _voice_dataset_signature(voice_paths):
+    signature = []
+    for voice_path in voice_paths:
+        stat = os.stat(voice_path)
+        signature.append((os.path.basename(voice_path), stat.st_size, stat.st_mtime_ns))
+    return json.dumps(
+        {"model": MODEL_REVISION, "samples": signature},
+        separators=(",", ":"),
     )
-    log_mel = np.log(np.dot(spectrum, mel_bank.T) + 1e-8)
-    coefficients = dct(log_mel, type=2, axis=1, norm="ortho")
-    voiced_coefficients = coefficients[active_frames, 1:n_coefficients + 1]
-    features = np.concatenate((
-        np.mean(voiced_coefficients, axis=0),
-        np.std(voiced_coefficients, axis=0),
-    ))
-    return features / (np.linalg.norm(features) + 1e-9)
+
+
+_cached_voice_profile_signature = None
+_cached_voice_profiles = None
+
+
+def build_voice_profiles(force=False):
+    global _cached_voice_profile_signature, _cached_voice_profiles
+    voice_paths = _voice_sample_paths()
+    signature = _voice_dataset_signature(voice_paths)
+    cache_path = os.path.join(
+        config.VOICE_MODEL_CACHE_DIR,
+        "voice_profiles.npz",
+    )
+
+    if (
+        not force
+        and signature == _cached_voice_profile_signature
+        and _cached_voice_profiles is not None
+    ):
+        return _cached_voice_profiles
+
+    if not force and os.path.isfile(cache_path):
+        try:
+            with np.load(cache_path, allow_pickle=False) as cached:
+                if str(cached["signature"].item()) == signature:
+                    rolls = cached["rolls"].tolist()
+                    embeddings = cached["embeddings"]
+                    profiles = list(zip(rolls, embeddings))
+                    _cached_voice_profile_signature = signature
+                    _cached_voice_profiles = profiles
+                    return profiles
+        except (OSError, ValueError, KeyError) as error:
+            app.logger.warning("Unable to load cached voice profiles: %s", error)
+
+    profiles = []
+    for voice_path in voice_paths:
+        try:
+            with open(voice_path, "rb") as voice_file:
+                sample_rate, audio = load_audio_bytes(voice_file.read())
+            if sample_rate is None or audio is None:
+                continue
+            audio = resample_audio(
+                normalize_audio(audio),
+                sample_rate,
+                config.SAMPLE_RATE,
+            )
+            embedding = extract_voice_embedding(
+                audio,
+                config.SAMPLE_RATE,
+                config.VOICE_MODEL_CACHE_DIR,
+            )
+            if embedding is not None:
+                profiles.append((_voice_roll_number(voice_path), embedding))
+        except (OSError, ValueError, TypeError) as error:
+            app.logger.warning(
+                "Unable to process voice sample %s: %s",
+                os.path.basename(voice_path),
+                error,
+            )
+
+    os.makedirs(config.VOICE_MODEL_CACHE_DIR, exist_ok=True)
+    file_descriptor, temporary_path = tempfile.mkstemp(
+        dir=config.VOICE_MODEL_CACHE_DIR,
+        prefix=".voice-profiles-",
+        suffix=".npz",
+    )
+    try:
+        with os.fdopen(file_descriptor, "wb") as profile_file:
+            np.savez_compressed(
+                profile_file,
+                signature=np.asarray(signature),
+                rolls=np.asarray([roll for roll, _ in profiles], dtype=np.str_),
+                embeddings=(
+                    np.stack([embedding for _, embedding in profiles])
+                    if profiles
+                    else np.empty((0, 256), dtype=np.float32)
+                ),
+            )
+        os.replace(temporary_path, cache_path)
+    finally:
+        if os.path.exists(temporary_path):
+            os.remove(temporary_path)
+
+    _cached_voice_profile_signature = signature
+    _cached_voice_profiles = profiles
+    return profiles
 
 
 def voice_match_scores(query_features, eligible_rolls=None):
     eligible_rolls = set(eligible_rolls) if eligible_rolls is not None else None
     student_features = {}
-    supported_extensions = {".wav", ".webm", ".ogg", ".mp4"}
-
-    for filename in sorted(os.listdir(config.VOICE_DATASET)):
-        voice_path = os.path.join(config.VOICE_DATASET, filename)
-        if not os.path.isfile(voice_path):
-            continue
-        base_name, extension = os.path.splitext(filename)
-        if extension.lower() not in supported_extensions:
-            continue
-
-        roll_number = base_name
-        prefix, separator, suffix = base_name.rpartition("_")
-        if separator and suffix.isdigit():
-            roll_number = prefix
+    for roll_number, embedding in build_voice_profiles():
         if eligible_rolls is not None and roll_number not in eligible_rolls:
             continue
-
-        try:
-            with open(voice_path, "rb") as voice_file:
-                stored_sample_rate, stored_audio = load_audio_bytes(voice_file.read())
-            if stored_sample_rate is None or stored_audio is None:
-                continue
-            stored_audio = resample_audio(
-                normalize_audio(stored_audio),
-                stored_sample_rate,
-                config.SAMPLE_RATE,
-            )
-            stored_features = voice_features(stored_audio, config.SAMPLE_RATE)
-            if stored_features is None:
-                continue
-        except (OSError, ValueError, TypeError) as error:
-            app.logger.warning("Unable to process voice sample %s: %s", filename, error)
-            continue
-
-        student_features.setdefault(roll_number, []).append(stored_features)
-
+        student_features.setdefault(roll_number, []).append(embedding)
     scores = [
-        (roll_number, max(float(np.dot(query_features, sample)) for sample in samples))
+        (
+            roll_number,
+            max(float(np.dot(query_features, sample)) for sample in samples),
+        )
         for roll_number, samples in student_features.items()
     ]
     return sorted(scores, key=lambda match: match[1], reverse=True)
 
 
-def match_voice(voice_bytes, eligible_rolls=None, threshold=None):
-    target_sr = config.SAMPLE_RATE
+def voice_embedding_from_bytes(voice_bytes):
     sample_rate, audio = load_audio_bytes(voice_bytes)
     if sample_rate is None or audio is None:
+        return None
+    audio = resample_audio(normalize_audio(audio), sample_rate, config.SAMPLE_RATE)
+    return extract_voice_embedding(
+        audio,
+        config.SAMPLE_RATE,
+        config.VOICE_MODEL_CACHE_DIR,
+    )
+
+
+def match_voice(voice_bytes, eligible_rolls=None, threshold=None):
+    query_features = voice_embedding_from_bytes(voice_bytes)
+    if query_features is None:
         return None, None
 
-    # Resample & extract features to target sample rate
-    audio = resample_audio(normalize_audio(audio), sample_rate, target_sr)
-    query_spec = voice_features(audio, target_sr)
-    if query_spec is None:
-        return None, None
-
-    matches = voice_match_scores(query_spec, eligible_rolls)
+    matches = voice_match_scores(query_features, eligible_rolls)
     if not matches:
         return None, None
 
@@ -1588,17 +1616,19 @@ def attendance_for_date():
 @app.route("/api/recognize_voice", methods=["POST"])
 @grade_access_required
 def recognize_voice():
-    data = request.get_json() or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"recognized": False, "message": "A JSON object is required."}), 400
+
     voice_data = data.get("voice")
 
     if not voice_data:
         return jsonify({"recognized": False, "message": "Voice data is required."}), 400
 
     try:
-        header, encoded = voice_data.split(",", 1)
-        voice_bytes = base64.b64decode(encoded)
-    except Exception:
-        return jsonify({"recognized": False, "message": "Invalid voice data."}), 400
+        voice_bytes = decode_voice_data_url(voice_data)
+    except ValueError as error:
+        return jsonify({"recognized": False, "message": str(error)}), 400
 
     eligible_rolls = {
         roll_number
@@ -1606,7 +1636,39 @@ def recognize_voice():
             year=session["teacher_grade"]
         ).with_entities(Student.roll_number).all()
     }
-    roll_number, score = match_voice(voice_bytes, eligible_rolls)
+    try:
+        query_embedding = voice_embedding_from_bytes(voice_bytes)
+        if query_embedding is None:
+            return jsonify({
+                "recognized": False,
+                "message": "Unable to decode audio or extract usable speech.",
+            }), 400
+        matches = voice_match_scores(query_embedding, eligible_rolls)
+    except VoiceModelUnavailable as error:
+        app.logger.exception("Voice recognition model is unavailable.")
+        return jsonify({
+            "recognized": False,
+            "message": str(error),
+        }), 503
+
+    if not matches:
+        return jsonify({
+            "recognized": False,
+            "message": "No usable voice samples are enrolled for the selected grade.",
+        }), 503
+
+    roll_number, score = matches[0]
+    margin = matches[0][1] - matches[1][1] if len(matches) > 1 else float("inf")
+    if (
+        score < config.VOICE_MATCH_THRESHOLD
+        or margin < config.VOICE_MATCH_MARGIN
+    ):
+        return jsonify({
+            "recognized": False,
+            "message": "Voice match was not confident enough. Please try again.",
+            "score": score,
+        })
+
     if not roll_number:
         return jsonify({"recognized": False, "message": "Voice not recognized."})
 
@@ -1640,25 +1702,17 @@ def recognize_voice():
 @app.route("/api/voice_best_match", methods=["POST"])
 @grade_access_required
 def voice_best_match():
-    data = request.get_json() or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "a JSON object is required"}), 400
+
     voice_data = data.get("voice")
     if not voice_data:
         return jsonify({"error": "voice required"}), 400
     try:
-        header, encoded = voice_data.split(",", 1)
-        voice_bytes = base64.b64decode(encoded)
-    except Exception:
-        return jsonify({"error": "invalid voice data"}), 400
-
-    target_sr = config.SAMPLE_RATE
-    sample_rate, audio = load_audio_bytes(voice_bytes)
-    if sample_rate is None or audio is None:
-        return jsonify({"error": "unable to decode audio"}), 400
-
-    audio = resample_audio(normalize_audio(audio), sample_rate, target_sr)
-    query_spec = voice_features(audio, target_sr)
-    if query_spec is None:
-        return jsonify({"error": "no features"}), 400
+        voice_bytes = decode_voice_data_url(voice_data)
+    except ValueError as error:
+        return jsonify({"error": str(error)}), 400
 
     eligible_rolls = {
         roll_number
@@ -1666,9 +1720,20 @@ def voice_best_match():
             year=session["teacher_grade"]
         ).with_entities(Student.roll_number).all()
     }
-    matches = voice_match_scores(query_spec, eligible_rolls)
+    try:
+        query_embedding = voice_embedding_from_bytes(voice_bytes)
+        if query_embedding is None:
+            return jsonify({"error": "unable to decode audio"}), 400
+        matches = voice_match_scores(query_embedding, eligible_rolls)
+    except VoiceModelUnavailable as error:
+        app.logger.exception("Voice recognition model is unavailable.")
+        return jsonify({"error": str(error)}), 503
+
     if not matches:
-        return jsonify({"matched": False}), 200
+        return jsonify({
+            "matched": False,
+            "error": "No usable voice samples are enrolled for the selected grade.",
+        }), 503
 
     roll, best_score = matches[0]
     student = Student.query.filter_by(roll_number=roll).first()

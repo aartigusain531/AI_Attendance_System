@@ -9,5 +9,6 @@ __pycache__
 *.db
 dataset/faces/*
 dataset/voices/*
+dataset/.voice_model_cache/
 uploads/*
 reports/*

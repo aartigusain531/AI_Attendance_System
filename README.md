@@ -88,7 +88,11 @@ AI_Attendance_System/
 │   ├── database.py       # SQLAlchemy models
 │   ├── attendance.py     # Attendance management
 │   ├── face.py           # Face recognition
-│   └── train_face.py     # Face model training
+│   ├── train_face.py     # Face model training
+│   └── voice_embeddings.py # Lightweight speaker embeddings
+│
+├── scripts/
+│   └── train_voice_model.py # Build local voice enrollment profiles
 │
 ├── assistant/
 │   ├── attendance_assistant.py # Live database-backed attendance Q&A
@@ -132,21 +136,59 @@ MODEL_TYPE = "hog"  # Use "cnn" for GPU
 
 # Voice Recognition
 SAMPLE_RATE = 16000
-VOICE_MATCH_THRESHOLD = 0.99
-VOICE_MATCH_MARGIN = 0.01
-VOICE_FACE_MATCH_THRESHOLD = 0.98
+VOICE_MATCH_THRESHOLD = 0.28
+VOICE_MATCH_MARGIN = 0.02
+VOICE_FACE_MATCH_THRESHOLD = 0.28
 
 # SMTP (Email)
 SMTP_SERVER = os.getenv("SMTP_SERVER", "")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
 ```
 
-Voice-only matching uses a conservative similarity cutoff and requires the top
-student match to be clearly ahead of the next candidate. When face recognition
-has already identified a student, voice verification compares only with that
-student's recordings and uses `VOICE_FACE_MATCH_THRESHOLD`. Adjust these
-settings only after validating with fresh recordings from enrolled and
-unenrolled speakers; stricter settings may require retries or manual review.
+Face recognition is the primary attendance check. Voice is recorded for 15
+seconds and used only when face recognition cannot identify a student. Voice
+matching requires the best cosine-similarity score to pass
+`VOICE_MATCH_THRESHOLD` and to beat the next candidate by
+`VOICE_MATCH_MARGIN`. These scores are similarities, not probabilities.
+
+### Voice enrollment and model preparation
+
+The voice embedder is the pretrained WeSpeaker ResNet34-LM model, run locally
+with ONNX Runtime on the CPU. Its model file is approximately 26.5 MB; the app
+does not install PyTorch. The first voice request downloads the model to
+`VOICE_MODEL_CACHE_DIR` and checks its SHA-256 before using it. To download it
+and build the local student voice profiles before starting attendance, run:
+
+```bash
+python scripts/train_voice_model.py
+```
+
+This command does not fine-tune the pretrained speaker model. It extracts
+embeddings from the student recordings in `dataset/voices/` and saves a local
+profile cache; new or replaced recordings automatically invalidate that cache
+and are re-embedded. The registration form accepts up to five separate
+15-second samples and requires at least three when adding or replacing voice
+recordings. Record different phrases in separate takes.
+
+The current fallback thresholds were checked using leave-one-recording-out
+comparisons for the four students with multiple existing recordings. That small
+check does not measure false acceptance for unregistered speakers. Collect
+several samples per student and validate with separate enrolled and
+unenrolled-speaker recordings before changing the thresholds.
+
+The model is trained on VoxCeleb; its published license is Creative Commons
+Attribution 4.0. See the
+[WeSpeaker model card](https://huggingface.co/onnx-community/wespeaker-voxceleb-resnet34-LM)
+and [WeSpeaker project](https://github.com/wenet-e2e/wespeaker) for attribution
+and model details.
+
+For Raspberry Pi, use a 64-bit Raspberry Pi OS and a supported 64-bit Python.
+ONNX Runtime and the Kaldi-compatible filterbank dependency provide ARM64
+wheels; inference is CPU-only and limited to one thread. The speaker model is
+downloaded separately from the source code and kept with the voice dataset.
+The 4 GB configuration is designed to avoid PyTorch and large language/audio
+models, but should still be load-tested on the target Pi alongside face
+recognition.
 
 ### Google Sheets attendance sync
 
@@ -333,8 +375,13 @@ Gunicorn on that port and exposes `/healthz` and `/readyz`.
 # Build image
 docker build -t ai-attendance .
 
-# Run container
-docker run --env PORT=8080 -p 5000:8080 ai-attendance
+# Persist student records, enrollment samples, and the downloaded voice model
+docker volume create ai-attendance-data
+docker run --env PORT=8080 \
+    --env DATABASE_NAME=/data/attendance.db \
+    --env DATASET_FOLDER=/data/dataset \
+    --volume ai-attendance-data:/data \
+    -p 5000:8080 ai-attendance
 ```
 
 ---

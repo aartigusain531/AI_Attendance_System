@@ -584,19 +584,20 @@
             if (attendanceInProgress) {
                 return;
             }
+            const sampleDurationMs = 15000;
             attendanceInProgress = true;
-            statusEl.textContent = "🎤 Recording voice for fallback verification...";
+            statusEl.textContent = "🎤 Speak clearly for 15 seconds for voice fallback verification...";
 
             try {
                 stopActiveAudioStream();
-                const stream = await requestMicrophone(Object.assign({
+                const stream = await requestMicrophone({
                     audio: {
                         echoCancellation: true,
                         noiseSuppression: true,
                         autoGainControl: true,
                         channelCount: 1
                     }
-                }, { audio: true }));
+                });
                 activeAudioStream = stream;
                 const mimeType = getPreferredMimeType();
                 const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
@@ -626,7 +627,7 @@
                 recorder.start();
                 setTimeout(() => {
                     recorder.stop();
-                }, 5000);
+                }, sampleDurationMs);
             } catch (err) {
                 console.error("Fallback voice recording failed:", err);
                 stopActiveAudioStream();

@@ -226,11 +226,11 @@ Enable Camera & Microphone
 
 <button id="recordVoiceButton" type="button" onclick="recordVoice()">
 
-🎤 Record Voice (15 seconds)
+🎤 Record Voice Sample (15 seconds)
 
 </button>
 
-<p>Speak clearly throughout the full 15-second recording.</p>
+<p>Record 3–5 clear samples in separate takes, using different phrases. Each recording lasts 15 seconds.</p>
 
 <div class="status" id="status">
 
@@ -406,6 +406,8 @@ let mediaRecorder;
 let audioChunks = [];
 let activeAudioStream = null;
 let recordingInProgress = false;
+const recordedVoiceSamples = [];
+const maxVoiceSamples = 5;
 const recordVoiceButton = document.getElementById("recordVoiceButton");
 
 function stopActiveAudioStream() {
@@ -452,11 +454,13 @@ async function recordVoice() {
     if (recordingInProgress) {
         return;
     }
+    if (recordedVoiceSamples.length >= maxVoiceSamples) {
+        return;
+    }
     const sampleDurationMs = 15000;
     recordingInProgress = true;
     recordVoiceButton.disabled = true;
     try {
-        const samples = [];
         const audioPlayer = document.getElementById("audioPlayer");
         const mimeType = getPreferredMimeType();
         activeAudioStream = await requestMicrophone({
@@ -495,12 +499,13 @@ async function recordVoice() {
             r.readAsDataURL(blob);
         });
 
-        samples.push(dataUrl);
-
-        // The backend accepts one or more voice recordings for a student.
-        document.getElementById("voice").value = "";
-        document.getElementById("voices").value = JSON.stringify(samples);
-        status.innerText = "✅ 15-second voice recording saved.";
+        recordedVoiceSamples.push(dataUrl);
+        document.getElementById("voice").value = recordedVoiceSamples[0];
+        document.getElementById("voices").value = JSON.stringify(recordedVoiceSamples);
+        status.innerText = `✅ Voice sample ${recordedVoiceSamples.length} of ${maxVoiceSamples} saved.`;
+        recordVoiceButton.textContent = recordedVoiceSamples.length === maxVoiceSamples
+            ? "Voice sample limit reached"
+            : `🎤 Record Another Voice Sample (${recordedVoiceSamples.length}/${maxVoiceSamples})`;
     } catch (err) {
         const message = getMicErrorMessage(err);
         status.innerText = `⚠️ ${message}`;
@@ -509,7 +514,7 @@ async function recordVoice() {
     } finally {
         stopActiveAudioStream();
         recordingInProgress = false;
-        recordVoiceButton.disabled = false;
+        recordVoiceButton.disabled = recordedVoiceSamples.length >= maxVoiceSamples;
     }
 }
 
@@ -524,9 +529,10 @@ document.getElementById("registerForm").addEventListener("submit", function (e) 
         return;
     }
 
-    if (!isEditing && document.getElementById("voices").value == "") {
+    const samples = recordedVoiceSamples.length;
+    if ((!isEditing || samples > 0) && samples < 3) {
         e.preventDefault();
-        alert("Please record your voice samples first.");
+        alert("Please record at least 3 separate voice samples.");
         return;
     }
 });

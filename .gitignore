@@ -4,6 +4,7 @@ __pycache__/
 *.pyc
 .env
 *.db
+dataset/.voice_model_cache/
 google-service-account*.json
 service-account*.json
 key.json
