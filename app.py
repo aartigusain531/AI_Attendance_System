@@ -448,7 +448,7 @@ def match_voice(voice_bytes, eligible_rolls=None, threshold=None):
     best_roll, best_score = matches[0]
     if threshold is None:
         threshold = config.VOICE_MATCH_THRESHOLD
-    if best_score < threshold:
+    if best_score <= threshold:
         return None, None
 
     return best_roll, best_score
@@ -1011,7 +1011,10 @@ def register():
         name = request.form.get("name")
         roll = request.form.get("roll")
         department = request.form.get("department")
-        year = session["teacher_grade"]
+        year = request.form.get("year", "").strip()
+        if year not in TEACHER_GRADES:
+            flash("Please select a valid grade.", "danger")
+            return redirect(url_for("register"))
         phone = request.form.get("phone")
         email = request.form.get("email")
 
@@ -1115,6 +1118,7 @@ def register():
 
         db.session.add(student)
         db.session.commit()
+        session["teacher_grade"] = year
 
         try:
             train_faces()
@@ -1127,7 +1131,7 @@ def register():
 
         return redirect(url_for("dashboard"))
 
-    return render_template("register.html")
+    return render_template("register.html", grades=TEACHER_GRADES)
 
 
 @app.route("/students/<int:student_id>/edit", methods=["GET", "POST"])
@@ -1656,11 +1660,11 @@ def recognize_voice():
         }), 503
 
     roll_number, score = matches[0]
-    if score < config.VOICE_MATCH_THRESHOLD:
+    if score <= config.VOICE_MATCH_THRESHOLD:
         return jsonify({
             "recognized": False,
             "message": (
-                f"Voice similarity was below the "
+                f"Voice similarity was not above the "
                 f"{config.VOICE_MATCH_THRESHOLD:.0%} attendance threshold. "
                 "Please try again."
             ),

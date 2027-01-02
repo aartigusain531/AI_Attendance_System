@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+import config
 from models import voice_embeddings
 
 
@@ -61,3 +62,8 @@ def test_extract_voice_embedding_rejects_too_short_audio():
         16000,
         "unused",
     ) is None
+
+
+def test_voice_attendance_threshold_is_50_percent():
+    assert config.VOICE_MATCH_THRESHOLD == 0.50
+    assert config.VOICE_FACE_MATCH_THRESHOLD == 0.50

@@ -150,13 +150,21 @@ value="{{ student.department if editing|default(false) else '' }}"
 placeholder="Department"
 required>
 
+{% if editing|default(false) %}
 <input
 id="year"
 type="text"
 name="year"
-value="{{ student.year if editing|default(false) else session.get('teacher_grade') }}"
+value="{{ student.year }}"
 readonly
 required>
+{% else %}
+<select id="year" name="year" required>
+{% for grade in grades %}
+<option value="{{ grade }}" {% if grade == session.get('teacher_grade') %}selected{% endif %}>{{ grade }}</option>
+{% endfor %}
+</select>
+{% endif %}
 
 <input
 id="phone"
